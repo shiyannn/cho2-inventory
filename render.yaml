@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: cho2-inventory
+    name: cho-ii-inventory
     runtime: static
     staticPublishPath: .
     previews:
