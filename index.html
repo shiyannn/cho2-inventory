@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#0F766E">
+    <title>CHO II Inventory Management</title>
+
+    <link rel="icon" href="assets/img/logo.jpg" type="image/jpeg">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap"
+        rel="stylesheet">
+    <link rel="stylesheet" href="assets/css/styles.css">
+</head>
+
+<body>
+
+    <div class="dashboard">
+
+        <aside class="sidebar">
+            <div class="brand">
+                <span class="brand-mark" aria-hidden="true">
+                    <img class="brand-logo" src="assets/img/logo.jpg" alt="">
+                </span>
+                <div class="brand-text">
+                    <div class="brand-name">CHO II</div>
+                    <div class="brand-sub">Inventory System</div>
+                </div>
+            </div>
+
+            <div class="nav-divider"></div>
+
+            <nav class="nav" id="nav" aria-label="Main navigation">
+                <p class="nav-label">Menu</p>
+                <button type="button" class="nav-item" data-view="dashboard" title="Dashboard">Dashboard<span
+                        class="nav-badge" id="nav-alert" hidden></span></button>
+                <button type="button" class="nav-item" data-view="medicines" title="Medicines">Medicines</button>
+                <button type="button" class="nav-item" data-view="supplies" title="Medical supplies">Supplies</button>
+                <button type="button" class="nav-item" data-view="office" title="Office supplies">Office</button>
+                <button type="button" class="nav-item" data-view="stockin" title="Stock in">Stock In</button>
+                <button type="button" class="nav-item" data-view="stockout" title="Stock out">Stock Out</button>
+                <button type="button" class="nav-item" data-view="count" title="Physical count">Count</button>
+                <button type="button" class="nav-item" data-view="expiry" title="Expiration monitoring">Expiry</button>
+                <button type="button" class="nav-item" data-view="suppliers" title="Suppliers">Suppliers</button>
+                <button type="button" class="nav-item" data-view="reports" title="Reports">Reports</button>
+                <button type="button" class="nav-item" data-view="audit" title="Audit trail">Audit</button>
+            </nav>
+
+            <div class="sidebar-bottom">
+                <div class="user-chip" id="user-chip" hidden>
+                    <button type="button" class="linkbtn user-name" id="user-name" title="Open my profile"></button>
+                    <button type="button" class="linkbtn" id="signout">Sign out</button>
+                </div>
+            </div>
+        </aside>
+
+        <main class="main-content">
+            <div class="top-header">
+                <div class="top-title">
+                    <h1 id="title">Dashboard</h1>
+                    <p id="subtitle">CHO II Inventory</p>
+                </div>
+                <div class="top-meta">
+                    <input id="global-search" class="global-search" type="search" placeholder="Search…"
+                        aria-label="Search current view">
+                    <span class="chip" id="today-chip">Today</span>
+                </div>
+            </div>
+
+            <div id="view"></div>
+        </main>
+
+    </div>
+
+    <!-- Sign-in overlay -->
+    <div id="login" class="login" hidden>
+        <form id="login-form" class="login-card" autocomplete="on">
+            <div class="login-brand">
+                <span class="brand-mark" aria-hidden="true">
+                    <img class="brand-logo" src="assets/img/logo.jpg" alt="">
+                </span>
+                <div class="brand-text">
+                    <div class="brand-name">CHO II</div>
+                    <div class="brand-sub">Inventory System</div>
+                </div>
+            </div>
+            <h2>Sign in</h2>
+            <p class="login-sub">Staff access only. Ask an admin to create your account.</p>
+            <label>Email<input name="email" type="email" required autocomplete="username"></label>
+            <label>Password<input name="password" type="password" required autocomplete="current-password"></label>
+            <p id="login-error" class="login-error" role="alert"></p>
+            <button type="submit">Sign in</button>
+            <button type="button" class="linkbtn" id="forgot">Forgot password?</button>
+        </form>
+    </div>
+
+    <!-- Password reset overlay (shown after clicking the email link) -->
+    <div id="reset" class="login" hidden>
+        <form id="reset-form" class="login-card" autocomplete="on">
+            <div class="login-brand">
+                <span class="brand-mark" aria-hidden="true">
+                    <img class="brand-logo" src="assets/img/logo.jpg" alt="">
+                </span>
+                <div class="brand-text">
+                    <div class="brand-name">CHO II</div>
+                    <div class="brand-sub">Inventory System</div>
+                </div>
+            </div>
+            <h2>Choose a new password</h2>
+            <p class="login-sub">Enter a new password for your account.</p>
+            <label>New password<input name="password" type="password" required minlength="6"
+                    autocomplete="new-password"></label>
+            <label>Confirm password<input name="confirm" type="password" required minlength="6"
+                    autocomplete="new-password"></label>
+            <p id="reset-error" class="login-error" role="alert"></p>
+            <button type="submit">Update password</button>
+        </form>
+    </div>
+
+    <!-- Classic scripts. Supabase client from CDN, then app scripts in dependency order. -->
+    <script defer src="assets/vendor/supabase.js"></script>
+    <script defer src="assets/js/supabase.js"></script>
+    <script defer src="assets/js/config.js"></script>
+    <script defer src="assets/js/utils.js"></script>
+    <script defer src="assets/js/store.js"></script>
+    <script defer src="assets/js/ui.js"></script>
+    <script defer src="assets/js/views.js"></script>
+    <script defer src="assets/js/auth.js"></script>
+    <script defer src="assets/js/app.js"></script>
+
+</body>
+
+</html>

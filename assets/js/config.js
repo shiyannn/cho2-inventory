@@ -1,0 +1,39 @@
+/* =========================================================
+   config.js — constants and shared app namespace
+   ========================================================= */
+window.CHO2 = window.CHO2 || {};
+
+CHO2.KEY = 'cho2_inventory';
+CHO2.SOON = 90;
+
+/* current search query, shared across view re-renders */
+CHO2.q = '';
+
+/* current table sort, shared across view re-renders */
+CHO2.sort = { key: '', dir: 1 };
+
+/* current expiry status filter */
+CHO2.expiryFilter = 'all';
+
+/* item currently being edited in the item views */
+CHO2.editingId = null;
+
+/* loaded stock-card data for the stock-card view */
+CHO2.cardData = null;
+
+CHO2.PAGES = {
+  dashboard: ['Dashboard', 'CHO II Inventory Overview'],
+  medicines: ['Medicines', 'Manage medicine stock'],
+  supplies: ['Medical Supplies', 'Manage medical supplies'],
+  office: ['Office Supplies', 'Manage office supplies (paper, pens, ink, etc.)'],
+  stockin: ['Stock In', 'Record items received'],
+  stockout: ['Stock Out', 'Record items issued'],
+  count: ['Physical Count', 'Reconcile counted stock against the system'],
+  lowstock: ['Low Stock Alerts', 'Items at or below their reorder level'],
+  stockcard: ['Stock Card', 'Movement history for one item'],
+  expiry: ['Expiration Monitoring', `Items expired or expiring within ${CHO2.SOON} days are flagged`],
+  suppliers: ['Suppliers', 'Supplier directory'],
+  reports: ['Reports', 'Summary and CSV export'],
+  audit: ['Audit Trail', 'Latest 500 actions'],
+  profile: ['My Profile', 'Your account details and password']
+};
