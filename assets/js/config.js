@@ -21,6 +21,12 @@ CHO2.editingId = null;
 /* loaded stock-card data for the stock-card view */
 CHO2.cardData = null;
 
+/* rows per page in paginated lists */
+CHO2.PAGE = 50;
+
+/* current page per paginated view */
+CHO2.page = { audit: 1, stockcard: 1 };
+
 CHO2.PAGES = {
   dashboard: ['Dashboard', 'CHO II Inventory Overview'],
   medicines: ['Medicines', 'Manage medicine stock'],

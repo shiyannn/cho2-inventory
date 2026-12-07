@@ -8,11 +8,34 @@
   let wired = false;
   let recovering = false;
 
+  /* ---- theme ---- */
+  const root = document.documentElement;
+
+  function applyTheme(theme, persist) {
+    root.setAttribute('data-theme', theme);
+    const btn = $('#theme-toggle');
+    if (btn) {
+      const dark = theme === 'dark';
+      btn.textContent = dark ? 'Light' : 'Dark';
+      btn.setAttribute('aria-pressed', String(dark));
+      btn.setAttribute('aria-label', dark ? 'Switch to light mode' : 'Switch to dark mode');
+      btn.title = btn.getAttribute('aria-label');
+    }
+    if (persist) {
+      try { localStorage.setItem('cho2_theme', theme); } catch (err) { /* ignore */ }
+    }
+  }
+
+  function toggleTheme() {
+    applyTheme(root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark', true);
+  }
+
   /* ---- navigation / rendering ---- */
   async function go(view) {
     if (view !== cur) {
       C.q = '';
       C.editingId = null;
+      if (C.page[view] !== undefined) C.page[view] = 1;
       const search = $('#global-search');
       if (search) search.value = '';
     }
@@ -57,11 +80,17 @@
 
   function sortBy(key) {
     C.toggleSort(key);
+    if (C.page[cur] !== undefined) C.page[cur] = 1;
     go(cur);
   }
 
   function setExpiryFilter(key) {
     C.expiryFilter = key;
+    go(cur);
+  }
+
+  function setPage(view, page) {
+    if (C.page[view] !== undefined) C.page[view] = Math.max(1, parseInt(page, 10) || 1);
     go(cur);
   }
 
@@ -155,6 +184,7 @@
       const data = await C.store.fetchItemHistory(id);
       if (data.error) return toast(data.error);
       C.cardData = data;
+      C.page.stockcard = 1;
       await go('stockcard');
       scrollTo(0, 0);
     } catch (err) {
@@ -540,6 +570,10 @@
     const forgot = $('#forgot');
     if (forgot) forgot.addEventListener('click', onForgot);
 
+    const themeBtn = $('#theme-toggle');
+    if (themeBtn) themeBtn.addEventListener('click', toggleTheme);
+    applyTheme(root.getAttribute('data-theme') === 'dark' ? 'dark' : 'light', false);
+
     const resetForm = $('#reset-form');
     if (resetForm) resetForm.addEventListener('submit', onResetSubmit);
 
@@ -556,7 +590,7 @@
 
   /* inline handlers resolve against window */
   Object.assign(window, {
-    go, retry, sortBy, setExpiryFilter,
+    go, retry, sortBy, setExpiryFilter, setPage,
     saveItem, editItem, cancelEdit, delItem, syncItemId, moveStock, undo,
     openStockCard, submitCount,
     saveSup, editSup, delSup, sample,

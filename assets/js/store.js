@@ -181,20 +181,35 @@
 
     if (data.id) {
       const existing = cache.items.find((i) => i.id === data.id);
+      const baseline = (data.originalQty !== undefined && data.originalQty !== '')
+        ? parseInt(data.originalQty, 10)
+        : (existing ? existing.qty : wanted);
 
-      if (existing && wanted !== existing.qty) {
-        const delta = wanted - existing.qty;
-        const move = await sb().rpc('record_stock_movement', {
+      if (!isNaN(baseline) && wanted !== baseline) {
+        const adjust = await sb().rpc('set_item_quantity', {
           p_item_id: data.id,
-          p_direction: delta > 0 ? 'in' : 'out',
-          p_quantity: Math.abs(delta),
-          p_occurred_on: C.today(),
-          p_remarks: 'Manual quantity adjustment',
-          p_expiry: null,
-          p_lot: null,
-          p_reason: 'correction'
+          p_target: wanted,
+          p_remarks: 'Manual quantity adjustment'
         });
-        if (move.error) return { error: move.error.message };
+        if (adjust.error) {
+          if (!/could not find the function|schema cache|does not exist/i.test(adjust.error.message)) {
+            return { error: adjust.error.message };
+          }
+          const delta = wanted - (existing ? existing.qty : 0);
+          if (delta !== 0) {
+            const move = await sb().rpc('record_stock_movement', {
+              p_item_id: data.id,
+              p_direction: delta > 0 ? 'in' : 'out',
+              p_quantity: Math.abs(delta),
+              p_occurred_on: C.today(),
+              p_remarks: 'Manual quantity adjustment',
+              p_expiry: null,
+              p_lot: null,
+              p_reason: 'correction'
+            });
+            if (move.error) return { error: move.error.message };
+          }
+        }
       }
 
       const res = await sb().rpc('update_item_details', {

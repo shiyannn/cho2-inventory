@@ -20,6 +20,25 @@
     return base;
   };
 
+  const pager = (view, page, total) => {
+    const size = C.PAGE;
+    const pages = Math.max(1, Math.ceil(total / size));
+    const current = Math.min(Math.max(1, page || 1), pages);
+    if (pages <= 1) return { page: current, html: '' };
+
+    const prev = current > 1
+      ? `<button type="button" class="linkbtn" onclick="setPage('${view}', ${current - 1})">&larr; Prev</button>`
+      : '';
+    const next = current < pages
+      ? `<button type="button" class="linkbtn" onclick="setPage('${view}', ${current + 1})">Next &rarr;</button>`
+      : '';
+    return {
+      page: current,
+      html: `<div class="pager"><span>Page ${current} of ${pages} &middot; ${total} entries</span>`
+        + `<div>${prev}${next}</div></div>`
+    };
+  };
+
   V.dashboard = () => {
     const S = C.store.get();
     const medicines = S.items.filter((i) => i.type === 'medicine');
@@ -118,6 +137,7 @@
 
     return `<form id="f" class="grid" onsubmit="saveItem(event,'${type}')">`
       + `<input type="hidden" name="id" value="${item ? item.id : ''}">`
+      + (item ? `<input type="hidden" name="originalQty" value="${item.qty}">` : '')
       + C.fld('Name', `<input name="name" required value="${val('name', '')}">`)
       + C.fld('Category', `<input name="category" value="${val('category', '')}">`)
       + C.fld('Unit of measure (box, tablet…)', `<input name="unit" placeholder="pcs" value="${val('unit', '')}">`)
@@ -295,7 +315,10 @@
   V.audit = () => {
     const S = C.store.get();
     const me = C.auth && C.auth.user ? C.auth.user.id : null;
-    const list = C.sortList(S.log, { action: (l) => l.action, detail: (l) => l.detail || '' });
+    const rows = C.sortList(S.log, { action: (l) => l.action, detail: (l) => l.detail || '' });
+    const p = pager('audit', C.page.audit, rows.length);
+    const start = (p.page - 1) * C.PAGE;
+    const list = rows.slice(start, start + C.PAGE);
 
     return C.tbl(
       ['When', C.th('Action', 'action'), C.th('Details', 'detail'), 'By', ''],
@@ -311,7 +334,7 @@
           canUndo ? `<button class="linkbtn del" onclick="undo('${l.id}', this)">Undo</button>` : ''
         ];
       })
-    );
+    ) + p.html;
   };
 
   V.stockcard = () => {
@@ -320,9 +343,12 @@
     const i = d.item;
     const back = i.type === 'medicine' ? 'medicines' : i.type === 'supply' ? 'supplies' : 'office';
 
+    const p = pager('stockcard', C.page.stockcard, d.rows.length);
+    const start = (p.page - 1) * C.PAGE;
+    const slice = d.rows.slice(start, start + C.PAGE);
     const rows = [
-      ['—', 'Opening balance', '—', '—', d.opening, '—', '—'],
-      ...d.rows.map((r) => [
+      ...(p.page === 1 ? [['—', 'Opening balance', '—', '—', d.opening, '—', '—']] : []),
+      ...slice.map((r) => [
         r.date,
         C.esc(r.reason || '—') + (r.reversed ? ' <span class="b red">Undone</span>' : ''),
         r.lot ? C.esc(r.lot) : '—',
@@ -339,6 +365,7 @@
       + `</p>`
       + `<button class="linkbtn" type="button" onclick="go('${back}')">← Back to list</button>`
       + C.tbl(['Date', 'Reason', 'Lot', 'Change', 'Balance', 'By', 'Remarks'], rows)
+      + p.html
     );
   };
 

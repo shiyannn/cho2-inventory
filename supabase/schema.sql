@@ -412,6 +412,64 @@ begin
 end;
 $$;
 
+-- Set an item's quantity to an absolute target, computing the delta against the
+-- live row (locked) so a stale client cache can never write the wrong quantity.
+-- Delegates movement/batch/audit handling to record_stock_movement.
+drop function if exists public.set_item_quantity(uuid, integer, text);
+
+create or replace function public.set_item_quantity(
+  p_item_id uuid,
+  p_target  integer,
+  p_remarks text default null
+)
+returns public.items
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_item      public.items;
+  v_delta     integer;
+  v_direction public.movement_direction;
+begin
+  if auth.uid() is null then
+    raise exception 'Not signed in';
+  end if;
+  if p_target is null or p_target < 0 then
+    raise exception 'Quantity cannot be negative';
+  end if;
+
+  select * into v_item from public.items where id = p_item_id for update;
+  if not found then
+    raise exception 'Item not found';
+  end if;
+  if v_item.deleted_at is not null then
+    raise exception 'Item has been deleted';
+  end if;
+
+  v_delta := p_target - v_item.quantity;
+  if v_delta = 0 then
+    return v_item;
+  end if;
+
+  v_direction := case when v_delta > 0 then 'in' else 'out' end;
+
+  perform public.record_stock_movement(
+    p_item_id,
+    v_direction,
+    abs(v_delta),
+    current_date,
+    coalesce(p_remarks, 'Manual quantity adjustment'),
+    null,
+    null,
+    'correction'
+  );
+
+  select * into v_item from public.items where id = p_item_id;
+  return v_item;
+end;
+$$;
+
 create or replace function public.undo_stock_movement(p_movement_id uuid)
 returns public.items
 language plpgsql
@@ -600,6 +658,7 @@ grant usage, select on all sequences in schema public          to authenticated;
 grant execute on function public.record_stock_movement(uuid, public.movement_direction, integer, date, text, date, text, text) to authenticated;
 grant execute on function public.create_item_with_stock(public.item_type, text, text, text, text, integer, integer, integer, date, text, date, text, text, uuid) to authenticated;
 grant execute on function public.update_item_details(uuid, text, text, text, text, integer, integer, date, uuid) to authenticated;
+grant execute on function public.set_item_quantity(uuid, integer, text) to authenticated;
 grant execute on function public.undo_stock_movement(uuid)     to authenticated;
 grant execute on function public.reconcile_stock(uuid, integer, text) to authenticated;
 grant execute on function public.is_admin()                    to authenticated;
