@@ -30,6 +30,48 @@
     applyTheme(root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark', true);
   }
 
+  /* ---- mobile navigation drawer ---- */
+  function isMobileNav() {
+    return !!(window.matchMedia && window.matchMedia('(max-width: 860px)').matches);
+  }
+
+  function openNav() {
+    const dash = $('.dashboard');
+    if (!dash) return;
+    dash.classList.add('nav-open');
+    const toggle = $('#nav-toggle');
+    if (toggle) toggle.setAttribute('aria-expanded', 'true');
+    const backdrop = $('#nav-backdrop');
+    if (backdrop) backdrop.hidden = false;
+    if (isMobileNav()) document.body.classList.add('nav-locked');
+    setTimeout(() => {
+      const first = document.querySelector('#nav [data-view]');
+      if (first) first.focus();
+    }, 0);
+  }
+
+  function closeNav(refocus) {
+    const dash = $('.dashboard');
+    if (!dash) return;
+    dash.classList.remove('nav-open');
+    const toggle = $('#nav-toggle');
+    if (toggle) toggle.setAttribute('aria-expanded', 'false');
+    const backdrop = $('#nav-backdrop');
+    if (backdrop) backdrop.hidden = true;
+    document.body.classList.remove('nav-locked');
+    if (refocus) {
+      const t = $('#nav-toggle');
+      if (t) t.focus();
+    }
+  }
+
+  function toggleNav() {
+    const dash = $('.dashboard');
+    if (!dash) return;
+    if (dash.classList.contains('nav-open')) closeNav(true);
+    else openNav();
+  }
+
   /* ---- navigation / rendering ---- */
   async function go(view) {
     if (view !== cur) {
@@ -411,6 +453,7 @@
 
   /* ---- auth / login ---- */
   function showLogin(message) {
+    closeNav(false);
     inApp = false;
     recovering = false;
     const dashboard = document.querySelector('.dashboard');
@@ -430,6 +473,7 @@
   }
 
   function showReset() {
+    closeNav(false);
     recovering = true;
     inApp = false;
     const dashboard = document.querySelector('.dashboard');
@@ -553,7 +597,9 @@
 
     $('#nav').addEventListener('click', (event) => {
       const btn = event.target.closest('[data-view]');
-      if (btn) go(btn.dataset.view);
+      if (!btn) return;
+      go(btn.dataset.view);
+      if (isMobileNav()) closeNav(false);
     });
 
     const search = $('#global-search');
@@ -573,6 +619,19 @@
     const themeBtn = $('#theme-toggle');
     if (themeBtn) themeBtn.addEventListener('click', toggleTheme);
     applyTheme(root.getAttribute('data-theme') === 'dark' ? 'dark' : 'light', false);
+
+    const navToggle = $('#nav-toggle');
+    if (navToggle) navToggle.addEventListener('click', toggleNav);
+    const navClose = $('#nav-close');
+    if (navClose) navClose.addEventListener('click', () => closeNav(true));
+    const navBackdrop = $('#nav-backdrop');
+    if (navBackdrop) navBackdrop.addEventListener('click', () => closeNav(true));
+    document.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return;
+      const dash = $('.dashboard');
+      if (dash && dash.classList.contains('nav-open')) closeNav(true);
+    });
+    window.addEventListener('resize', () => { if (!isMobileNav()) closeNav(false); });
 
     const resetForm = $('#reset-form');
     if (resetForm) resetForm.addEventListener('submit', onResetSubmit);
