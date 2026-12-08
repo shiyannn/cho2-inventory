@@ -518,56 +518,6 @@
     }
   }
 
-  /* ---- sample data (admin bootstrap) ---- */
-  async function loadSample() {
-    if (!sb()) return { error: 'Supabase client did not load.' };
-    try {
-      let supplier = cache.suppliers.find((s) => s.name === 'Sample Pharma Co.');
-      if (!supplier) {
-        const { data: row, error } = await sb()
-          .from('suppliers')
-          .insert({ name: 'Sample Pharma Co.', contact_person: 'Juan Dela Cruz', phone: '0917-000-0000' })
-          .select()
-          .single();
-        if (error) throw error;
-        supplier = toSupplier(row);
-      }
-
-      const sample = [
-        ['medicine', 'Paracetamol 500mg', 'Analgesic', 'tablet', 500, 100, '2027-06-30'],
-        ['medicine', 'Amoxicillin 500mg', 'Antibiotic', 'capsule', 40, 100, '2027-01-15'],
-        ['supply', 'Disposable Gloves (M)', 'PPE', 'box', 25, 10, '2028-01-01'],
-        ['supply', 'Syringe 3cc', 'Injection', 'pcs', 200, 50, '2026-12-20']
-      ];
-
-      for (const [type, name, category, unit, qty, reorder, expiry] of sample) {
-        if (cache.items.some((i) => i.type === type && i.name.toLowerCase() === name.toLowerCase())) {
-          continue;
-        }
-        const { error } = await sb().rpc('create_item_with_stock', {
-          p_type: type,
-          p_name: name,
-          p_category: category,
-          p_unit: unit,
-          p_reorder: reorder,
-          p_quantity: qty,
-          p_occurred_on: C.today(),
-          p_remarks: 'Sample data',
-          p_expiry: expiry,
-          p_reason: 'opening',
-          p_supplier_id: supplier.id
-        });
-        if (error) throw error;
-      }
-
-      await writeAudit('Sample Data', 'Loaded sample items', null);
-      await reload();
-      return { ok: true };
-    } catch (err) {
-      return { error: err.message || String(err) };
-    }
-  }
-
   C.store = {
     get,
     ready,
@@ -586,7 +536,6 @@
     fetchItemHistory,
     saveSupplier,
     deleteSupplier,
-    importItems,
-    loadSample
+    importItems
   };
 })();

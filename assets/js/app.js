@@ -326,14 +326,6 @@
     toast('Password updated.');
   }
 
-  /* ---- sample data ---- */
-  async function sample(btn) {
-    const result = await busy(btn, () => C.store.loadSample());
-    if (result.error) return toast(result.error);
-    toast('Sample data loaded.');
-    await go(cur);
-  }
-
   /* ---- CSV export / import ---- */
   function exportCSV(what) {
     const S = C.store.get();
@@ -652,7 +644,7 @@
     go, retry, sortBy, setExpiryFilter, setPage,
     saveItem, editItem, cancelEdit, delItem, syncItemId, moveStock, undo,
     openStockCard, submitCount,
-    saveSup, editSup, delSup, sample,
+    saveSup, editSup, delSup,
     saveProfile, changePassword,
     exportCSV, importCSV, migrateLocal
   });

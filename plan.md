@@ -455,7 +455,7 @@ Not required for v1.
 | Phase | Scope | Definition of done |
 |-------|-------|--------------------|
 | 0 | **Frontend refactor** (this change) | App runs from the new file structure; all views/CRUD/undo work; `node --check` passes. |
-| 1 | Supabase project + schema + RLS + seed | Tables and policies created; sample data inserted; RLS verified from SQL editor. |
+| 1 | Supabase project + schema + RLS | Tables and policies created; RLS verified from SQL editor. |
 | 2 | Auth | Login screen, session persistence, sign-out; `profiles` auto-created; admin role set. |
 | 3 | Async data layer | `store.js` backed by Supabase; views render from cache; loading/error states; full CRUD + stock RPC working. |
 | 4 | Realtime + polish | Dashboard refreshes on changes; optimistic feedback; mobile pass. |
@@ -516,7 +516,6 @@ Not required for v1.
 | `assets/js/ui.js` | Add `skeleton()` and `errorState()`. |
 | `assets/css/styles.css` | Add skeleton shimmer, error banner, login screen styles. |
 | `supabase/schema.sql` | New: types, tables, indexes, triggers, RPC, RLS (from §3–§5). |
-| `supabase/seed.sql` | New: optional sample data for local/staging. |
 | `README.md` | New: setup, env, run, deploy notes. |
 
 ---

@@ -87,7 +87,6 @@
       ))
       + (S.items.length ? '' : `<div class="panel"><h3>Get started</h3>`
         + `<p>No inventory yet. Add your first item from the Medicines tab.</p>`
-        + (isAdmin() ? `<button onclick="sample(this)">Load sample data</button>` : '')
         + `</div>`);
   };
 
