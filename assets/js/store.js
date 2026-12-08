@@ -61,6 +61,7 @@
         id: m.id,
         t: fmt(m.created_at),
         at: m.created_at,
+        date: m.occurred_on,
         action: m.direction === 'in' ? 'Stock In' : 'Stock Out',
         detail: `${name} ×${m.quantity}${unit ? ' ' + unit : ''} on ${m.occurred_on}`
           + (m.reason ? ' — ' + m.reason : '')

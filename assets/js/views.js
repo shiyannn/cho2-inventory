@@ -55,6 +55,76 @@
     const expiredAll = S.items.filter(C.isExpired);
     const soonAll = S.items.filter((i) => C.isSoon(i));
     const flagged = new Set([...lowAll, ...expiredAll, ...soonAll].map((i) => i.id));
+
+    /* ---- charts ---- */
+    const TREND_DAYS = 14;
+    const ymd = (dt) => dt.getFullYear() + '-'
+      + String(dt.getMonth() + 1).padStart(2, '0') + '-'
+      + String(dt.getDate()).padStart(2, '0');
+    const dayLabels = [];
+    const dayIndex = new Map();
+    const base = new Date(C.today() + 'T00:00:00');
+    for (let d = TREND_DAYS - 1; d >= 0; d--) {
+      const dt = new Date(base);
+      dt.setDate(dt.getDate() - d);
+      dayIndex.set(ymd(dt), TREND_DAYS - 1 - d);
+      dayLabels.push(dt.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }));
+    }
+    const inVals = new Array(TREND_DAYS).fill(0);
+    const outVals = new Array(TREND_DAYS).fill(0);
+    S.log.forEach((l) => {
+      if (l.undone || !l.date || (l.dir !== 'in' && l.dir !== 'out')) return;
+      const i = dayIndex.get(String(l.date).slice(0, 10));
+      if (i === undefined) return;
+      if (l.dir === 'in') inVals[i] += l.n || 0;
+      else outVals[i] += l.n || 0;
+    });
+
+    const mix = [
+      { label: 'Medicines', value: medicines.length, color: 'var(--primary)' },
+      { label: 'Medical supplies', value: supplies.length, color: '#0284C7' },
+      { label: 'Office supplies', value: office.length, color: '#7C3AED' }
+    ];
+
+    const expiryLabels = ['Expired', '0-30', '31-60', '61-90', '> 90', 'No expiry'];
+    const expiryColors = ['var(--danger)', 'var(--warn)', '#D97706', '#CA8A04', 'var(--ok)', 'var(--muted)'];
+    const expiryCounts = new Array(expiryLabels.length).fill(0);
+    S.items.forEach((i) => {
+      if (!i.expiry) { expiryCounts[5]++; return; }
+      const d = C.days(i.expiry);
+      if (d < 0) expiryCounts[0]++;
+      else if (d <= 30) expiryCounts[1]++;
+      else if (d <= 60) expiryCounts[2]++;
+      else if (d <= 90) expiryCounts[3]++;
+      else expiryCounts[4]++;
+    });
+
+    const charts = `<div class="chart-grid">`
+      + `<div class="panel chart-wide"><h3>Stock movement &middot; last ${TREND_DAYS} days</h3>`
+      + C.chartBars({
+        title: 'Stock in versus stock out per day over the last 14 days',
+        labels: dayLabels,
+        series: [
+          { name: 'In', color: 'var(--primary)', values: inVals },
+          { name: 'Out', color: 'var(--warn)', values: outVals }
+        ],
+        empty: 'No stock movements in the last 14 days.'
+      })
+      + C.chartLegend([{ label: 'Stock in', color: 'var(--primary)' }, { label: 'Stock out', color: 'var(--warn)' }])
+      + `</div>`
+      + `<div class="panel"><h3>Inventory mix</h3>`
+      + C.chartDonut({ title: 'Item count by type', segments: mix, caption: 'items' })
+      + C.chartLegend(mix)
+      + `</div>`
+      + `<div class="panel"><h3>Expiry status</h3>`
+      + C.chartBars({
+        title: 'Item count by expiry bucket',
+        labels: expiryLabels,
+        series: [{ name: 'Items', color: expiryColors, values: expiryCounts }],
+        empty: 'No items to chart yet.'
+      })
+      + `</div>`
+      + `</div>`;
     const parts = [];
     if (lowAll.length) parts.push(`${lowAll.length} low on stock`);
     if (expiredAll.length) parts.push(`${expiredAll.length} expired`);
@@ -77,6 +147,7 @@
       + C.card('lowstock-card', 'Low Stock Items', S.items.filter(C.isLow).length)
       + C.card('expiry-card', 'Expiring Soon', S.items.filter((i) => C.isExpired(i) || C.isSoon(i)).length)
       + `</div>`
+      + (S.items.length ? charts : '')
       + C.panel('Low stock', C.tbl(
         [C.th('Item', 'name'), C.th('Qty', 'qty'), C.th('Reorder at', 'reorder')],
         low.map((i) => [C.esc(i.name), qtyLabel(i), i.reorder])
