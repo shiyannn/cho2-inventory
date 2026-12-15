@@ -108,6 +108,8 @@
           { name: 'In', color: 'var(--primary)', values: inVals },
           { name: 'Out', color: 'var(--warn)', values: outVals }
         ],
+        width: 1080,
+        height: 240,
         empty: 'No stock movements in the last 14 days.'
       })
       + C.chartLegend([{ label: 'Stock in', color: 'var(--primary)' }, { label: 'Stock out', color: 'var(--warn)' }])
@@ -121,6 +123,8 @@
         title: 'Item count by expiry bucket',
         labels: expiryLabels,
         series: [{ name: 'Items', color: expiryColors, values: expiryCounts }],
+        width: 500,
+        height: 260,
         empty: 'No items to chart yet.'
       })
       + `</div>`
@@ -374,8 +378,8 @@
       `<button onclick="exportCSV('inventory')">Download inventory (CSV)</button> `
       + `<button onclick="exportCSV('audit')">Download audit trail (CSV)</button>`
       + (isAdmin()
-        ? `<p style="margin:14px 0 8px">Import inventory from CSV — columns: Type, Name, Category, Qty, Unit, Pack Unit, Units Per Pack, Reorder, Expiry, Supplier. Items with the same type and name are updated.</p>`
-          + `<input type="file" accept=".csv,text/csv" aria-label="Import inventory CSV" onchange="importCSV(event)">`
+        ? `<p style="margin:14px 0 8px">Import the clinic's Excel/CSV files. Works with <b>Requisition &amp; Issue Slip</b>, <b>Summary of Supplies Issued</b>, and <b>Report on the Physical Count</b> (XLSX or CSV). A preview lets you pick the quantity column and choose <b>set stock</b>, <b>record issuances</b>, or <b>items only</b> — nothing is saved until you confirm.</p>`
+          + `<input type="file" accept=".csv,.xlsx,.xls,.xlsm,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" aria-label="Import inventory file" onchange="importCSV(event)">`
           + `<p style="margin:14px 0 8px">Moving from the old offline version? Import the data still saved in this browser.</p>`
           + `<button type="button" onclick="migrateLocal(this)">Import from this browser</button>`
         : '')

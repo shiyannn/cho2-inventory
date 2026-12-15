@@ -32,7 +32,7 @@
     const series = opts.series || [];
     if (!labels.length || !series.length) return C.chartEmpty(opts.empty);
 
-    const W = 660;
+    const W = opts.width || 660;
     const H = opts.height || 220;
     const padL = 44, padR = 12, padT = 14, padB = 30;
     const iw = W - padL - padR;
@@ -43,7 +43,7 @@
     if (max <= 0) return C.chartEmpty(opts.empty);
     const top = niceTop(max, 4);
 
-    let out = `<svg class="chart-svg" viewBox="0 0 ${W} ${H}" role="img"`
+    let out = `<svg class="chart-svg" viewBox="0 0 ${W} ${H}" style="max-width:${W}px" role="img"`
       + ` aria-label="${C.esc(opts.title || 'Chart')}">`;
 
     for (let i = 0; i <= 4; i++) {

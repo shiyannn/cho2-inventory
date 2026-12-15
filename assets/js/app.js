@@ -343,77 +343,271 @@
     link.click();
   }
 
-  function parseCSV(text) {
-    const rows = [];
-    let row = [];
-    let cell = '';
-    let quoted = false;
+  const IMPORT_LOG_KEY = 'cho2_import_log_v1';
 
-    for (let i = 0; i < text.length; i++) {
-      const ch = text[i];
-      if (quoted) {
-        if (ch === '"') {
-          if (text[i + 1] === '"') { cell += '"'; i++; }
-          else quoted = false;
-        } else {
-          cell += ch;
-        }
-      } else if (ch === '"') {
-        quoted = true;
-      } else if (ch === ',') {
-        row.push(cell);
-        cell = '';
-      } else if (ch === '\n') {
-        row.push(cell);
-        rows.push(row);
-        row = [];
-        cell = '';
-      } else if (ch !== '\r') {
-        cell += ch;
-      }
-    }
-    if (cell !== '' || row.length) {
-      row.push(cell);
-      rows.push(row);
-    }
-    return rows.filter((r) => r.some((c) => String(c).trim() !== ''));
+  function importLogRead() {
+    try { return JSON.parse(localStorage.getItem(IMPORT_LOG_KEY) || '[]'); }
+    catch (err) { return []; }
   }
 
-  function normDate(value) {
-    const raw = String(value || '').trim();
-    if (!raw) return null;
-    const d = new Date(raw);
-    return isNaN(d) ? null : d.toISOString().slice(0, 10);
+  function importSignature(parsed, records) {
+    const norm = (n) => String(n || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim();
+    const base = parsed.form + '|' + (parsed.docNo || '') + '|'
+      + records.map((r) => norm(r.name) + ':' + r.qty).join('|');
+    let h = 5381;
+    for (let i = 0; i < base.length; i++) h = ((h << 5) + h + base.charCodeAt(i)) >>> 0;
+    return parsed.form + '|' + (parsed.docNo || '') + '|h' + h.toString(36);
+  }
+
+  function importLogFind(sig) {
+    return importLogRead().find((e) => e.sig === sig) || null;
+  }
+
+  function importLogAdd(entry) {
+    const log = importLogRead();
+    log.unshift(entry);
+    try { localStorage.setItem(IMPORT_LOG_KEY, JSON.stringify(log.slice(0, 50))); }
+    catch (err) { /* ignore */ }
+  }
+
+  function showImportPreview(parsed) {
+    const formNames = {
+      physical: 'Report on the Physical Count',
+      requisition: 'Requisition and Issue Slip',
+      summary: 'Summary of Supplies Issued',
+      generic: 'Inventory file'
+    };
+    const formName = formNames[parsed.form] || 'Inventory file';
+    const qtyCands = parsed.qtyCandidates && parsed.qtyCandidates.length
+      ? parsed.qtyCandidates
+      : (parsed.qtyCol ? [{ index: parsed.qtyCol.index, label: parsed.qtyCol.label, headerCell: parsed.qtyCol.headerCell }] : []);
+
+    const state = {
+      qtyIndex: parsed.qtyCol ? parsed.qtyCol.index : (qtyCands[0] ? qtyCands[0].index : null),
+      action: parsed.form === 'requisition' ? 'out' : (parsed.form === 'summary' ? 'catalog' : 'set'),
+      type: parsed.typeDefault
+    };
+
+    const actionLabel = {
+      set: 'Set stock to the file quantity (physical count)',
+      out: 'Record as issued (stock out)',
+      catalog: 'Add / update item names only (no stock change)'
+    };
+
+    function selected() {
+      return parsed.records
+        .map((r) => Object.assign({}, r, {
+          qty: state.qtyIndex == null ? r.qty : C.importer.toQty(r.cells ? r.cells[state.qtyIndex] : r.qty),
+          type: parsed.hasTypeColumn ? r.type : state.type
+        }))
+        .filter((r) => r.name);
+    }
+
+    const overlay = document.createElement('div');
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.setAttribute('aria-label', 'Import preview');
+    overlay.style.cssText = 'position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px;';
+
+    const card = document.createElement('div');
+    card.style.cssText = 'background:var(--surface,#fff);color:var(--ink,#0b1220);border-radius:14px;max-width:860px;width:100%;max-height:90vh;overflow:auto;padding:20px;box-shadow:0 20px 60px rgba(0,0,0,.35);';
+    overlay.appendChild(card);
+
+    const head = document.createElement('h2');
+    head.textContent = 'Import preview';
+    head.style.cssText = 'margin:0 0 4px;font-size:20px;';
+    card.appendChild(head);
+
+    const sub = document.createElement('p');
+    sub.style.cssText = 'margin:0 0 12px;opacity:.8;font-size:14px;';
+    sub.innerHTML = `Detected <b>${C.esc(formName)}</b> · header row ${parsed.headerRow} of ${parsed.totalRows}`
+      + (parsed.docNo ? ` · P.O. ${C.esc(parsed.docNo)}` : '');
+    card.appendChild(sub);
+
+    const controls = document.createElement('div');
+    controls.style.cssText = 'display:flex;gap:12px;flex-wrap:wrap;margin:0 0 12px;';
+    card.appendChild(controls);
+
+    const makeLabel = (text, node) => {
+      const l = document.createElement('label');
+      l.style.cssText = 'display:flex;flex-direction:column;gap:4px;font-size:13px;';
+      l.appendChild(document.createTextNode(text));
+      node.style.cssText = 'padding:6px 8px;border-radius:8px;border:1px solid var(--line-strong,#cbd5e1);font-size:14px;';
+      l.appendChild(node);
+      return l;
+    };
+
+    const qtySel = document.createElement('select');
+    qtyCands.forEach((c) => {
+      const o = document.createElement('option');
+      o.value = String(c.index);
+      o.textContent = c.label || c.headerCell || ('Column ' + (c.index + 1));
+      qtySel.appendChild(o);
+    });
+    if (state.qtyIndex != null) qtySel.value = String(state.qtyIndex);
+    qtySel.disabled = !qtyCands.length;
+
+    const actionSel = document.createElement('select');
+    ['set', 'out', 'catalog'].forEach((a) => {
+      const o = document.createElement('option');
+      o.value = a;
+      o.textContent = actionLabel[a];
+      actionSel.appendChild(o);
+    });
+    actionSel.value = state.action;
+
+    const typeSel = document.createElement('select');
+    ['medicine', 'supply', 'office'].forEach((t) => {
+      const o = document.createElement('option');
+      o.value = t;
+      o.textContent = t;
+      typeSel.appendChild(o);
+    });
+    typeSel.value = state.type;
+    typeSel.disabled = !!parsed.hasTypeColumn;
+
+    controls.appendChild(makeLabel('Quantity column', qtySel));
+    controls.appendChild(makeLabel('Action', actionSel));
+    controls.appendChild(makeLabel('Item type', typeSel));
+
+    const note = document.createElement('div');
+    card.appendChild(note);
+
+    const tableWrap = document.createElement('div');
+    card.appendChild(tableWrap);
+
+    const warning = document.createElement('ul');
+    warning.style.cssText = 'margin:10px 0;padding-left:18px;font-size:13px;list-style:disc;';
+    card.appendChild(warning);
+
+    const footer = document.createElement('div');
+    footer.style.cssText = 'display:flex;gap:10px;justify-content:flex-end;margin-top:16px;';
+    card.appendChild(footer);
+
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.textContent = 'Cancel';
+    cancelBtn.style.cssText = 'padding:9px 16px;border-radius:9px;border:1px solid var(--line-strong,#cbd5e1);background:transparent;color:var(--ink,#0b1220);cursor:pointer;';
+
+    const importBtn = document.createElement('button');
+    importBtn.type = 'button';
+    importBtn.textContent = 'Import';
+    importBtn.style.cssText = 'padding:9px 18px;border-radius:9px;border:0;background:var(--primary,#0F766E);color:#fff;font-weight:600;cursor:pointer;';
+
+    footer.appendChild(cancelBtn);
+    footer.appendChild(importBtn);
+
+    function render() {
+      const recs = selected();
+      const nonZero = recs.filter((r) => r.qty > 0).length;
+      const prev = importLogFind(importSignature(parsed, recs));
+
+      note.innerHTML = prev
+        ? `<p style="margin:6px 0;padding:8px 10px;border-radius:8px;background:#fef3c7;color:#92400e;">Already imported on ${C.esc(new Date(prev.at).toLocaleString())} (${prev.rows} rows). Importing again may double-count.</p>`
+        : '';
+
+      const shown = recs.slice(0, 50);
+      const rowsHtml = shown.map((r) =>
+        `<tr><td style="padding:6px 8px;border-top:1px solid var(--line,#e3e8ef)">${C.esc(r.name)}</td>`
+        + `<td style="padding:6px 8px;border-top:1px solid var(--line,#e3e8ef)">${C.esc(r.unit || '')}</td>`
+        + `<td style="padding:6px 8px;border-top:1px solid var(--line,#e3e8ef);text-align:right">${r.qty}</td></tr>`
+      ).join('');
+      tableWrap.innerHTML = `<div style="max-height:300px;overflow:auto;border:1px solid var(--line,#e3e8ef);border-radius:8px">`
+        + '<table style="width:100%;border-collapse:collapse;font-size:14px"><thead><tr>'
+        + '<th style="text-align:left;padding:8px;position:sticky;top:0;background:var(--surface,#fff)">Item</th>'
+        + '<th style="text-align:left;padding:8px;position:sticky;top:0;background:var(--surface,#fff)">Unit</th>'
+        + '<th style="text-align:right;padding:8px;position:sticky;top:0;background:var(--surface,#fff)">Qty</th>'
+        + `</tr></thead><tbody>${rowsHtml || '<tr><td colspan="3" style="padding:8px">No rows</td></tr>'}</tbody></table></div>`
+        + `<p style="margin:6px 0;font-size:13px;opacity:.75">${recs.length} rows · ${nonZero} with a quantity`
+        + (recs.length > 50 ? ' · showing first 50; all will import' : '') + '</p>';
+
+      const msgs = [];
+      if (state.action === 'set' && parsed.form === 'summary') msgs.push('This is a monthly summary; setting stock from it is usually wrong.');
+      if (state.action === 'set' && parsed.form === 'requisition') msgs.push('This file lists quantities issued, not current stock; “Record as issued” is usually correct.');
+      if (state.action === 'out' && parsed.form === 'physical') msgs.push('A physical count is a stock snapshot; “Set stock” is usually correct.');
+      warning.innerHTML = msgs.map((m) => `<li>${C.esc(m)}</li>`).join('');
+      importBtn.disabled = !recs.length;
+    }
+
+    qtySel.addEventListener('change', () => { state.qtyIndex = parseInt(qtySel.value, 10); render(); });
+    actionSel.addEventListener('change', () => { state.action = actionSel.value; render(); });
+    typeSel.addEventListener('change', () => { state.type = typeSel.value; render(); });
+
+    let closed = false;
+    function close() {
+      if (closed) return;
+      closed = true;
+      document.removeEventListener('keydown', onKey);
+      overlay.remove();
+    }
+    function onKey(e) { if (e.key === 'Escape') close(); }
+
+    cancelBtn.addEventListener('click', close);
+    overlay.addEventListener('mousedown', (e) => { if (e.target === overlay) close(); });
+    document.addEventListener('keydown', onKey);
+
+    importBtn.addEventListener('click', async () => {
+      const recs = selected();
+      if (!recs.length) return;
+      importBtn.disabled = true;
+      cancelBtn.disabled = true;
+      importBtn.textContent = 'Importing…';
+      try {
+        const result = await C.store.importItems(recs, {
+          qtyMode: state.action,
+          fields: new Set(parsed.fields || []),
+          remarks: ('Import ' + formName + (parsed.docNo ? ' ' + parsed.docNo : '')).trim()
+        });
+        if (result.error) {
+          toast(result.error);
+          importBtn.disabled = false;
+          cancelBtn.disabled = false;
+          importBtn.textContent = 'Import';
+          return;
+        }
+        importLogAdd({
+          sig: importSignature(parsed, recs),
+          at: new Date().toISOString(),
+          form: parsed.form,
+          docNo: parsed.docNo || '',
+          rows: recs.length,
+          action: state.action
+        });
+        close();
+        let msg = `Imported: ${result.added} new, ${result.updated} updated`;
+        if (result.issued) msg += `, ${result.issued} issued`;
+        if (result.skipped) msg += `, ${result.skipped} skipped`;
+        toast(msg + '.');
+        if (result.warning) setTimeout(() => toast(result.warning), 1200);
+        await go(cur);
+      } catch (err) {
+        toast(err.message || String(err));
+        importBtn.disabled = false;
+        cancelBtn.disabled = false;
+        importBtn.textContent = 'Import';
+      }
+    });
+
+    render();
+    document.body.appendChild(overlay);
   }
 
   async function importCSV(event) {
-    const file = event.target.files && event.target.files[0];
+    const input = event.target;
+    const file = input.files && input.files[0];
     if (!file) return;
-    event.target.value = '';
+    input.value = '';
 
+    let parsed;
     try {
-      const rows = parseCSV(await file.text());
-      if (rows.length < 2) return toast('CSV has no data rows.');
-
-      const headers = rows[0].map((h) => h.trim().toLowerCase());
-      const records = rows.slice(1).map((cols) => {
-        const rec = {};
-        headers.forEach((h, i) => { rec[h] = cols[i] !== undefined ? String(cols[i]).trim() : ''; });
-        rec.packUnit = rec['pack unit'] ?? rec.packunit ?? '';
-        rec.unitsPerPack = rec['units per pack'] ?? rec.unitsperpack ?? '';
-        if (rec.expiry) rec.expiry = normDate(rec.expiry);
-        return rec;
-      }).filter((r) => r.name);
-
-      if (!records.length) return toast('No rows with a Name were found.');
-
-      const result = await busy(event.target, () => C.store.importItems(records));
-      if (result.error) return toast(result.error);
-      toast(`Imported ${result.added} new and updated ${result.updated}.`);
-      await go(cur);
+      parsed = await C.importer.parseFile(file);
     } catch (err) {
-      toast(err.message || String(err));
+      return toast(err.message || String(err));
     }
+
+    if (parsed.error) return toast(parsed.error);
+    if (!parsed.records.length) return toast('No data rows were found in the file.');
+    showImportPreview(parsed);
   }
 
   async function migrateLocal(btn) {

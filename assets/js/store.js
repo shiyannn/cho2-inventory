@@ -414,15 +414,28 @@
     return { ok: true };
   }
 
-  /* ---- CSV import ---- */
-  async function importItems(records) {
+  /* ---- CSV / Excel import ---- */
+  async function importItems(records, opts) {
+    const mode = (opts && opts.qtyMode) || 'set';
+    const fields = opts && opts.fields ? opts.fields : null;
+    const remarks = (opts && opts.remarks) || 'Import';
     if (!sb()) return { error: 'Supabase client did not load.' };
     try {
       await reload();
       const supplierMap = new Map(cache.suppliers.map((s) => [s.name.trim().toLowerCase(), s]));
-      const itemsByKey = new Map(cache.items.map((i) => [i.type + '|' + i.name.trim().toLowerCase(), i]));
+      const normName = (n) => String(n || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim();
+      const keyOf = (t, n) => t + '|' + normName(n);
+      const itemsByKey = new Map(cache.items.map((i) => [keyOf(i.type, i.name), i]));
+      const itemsByName = new Map();
+      cache.items.forEach((i) => {
+        const k = normName(i.name);
+        if (!itemsByName.has(k)) itemsByName.set(k, i);
+      });
       let added = 0;
       let updated = 0;
+      let issued = 0;
+      let skipped = 0;
+      let warning = '';
 
       for (const r of records) {
         const name = String(r.name || '').trim();
@@ -438,7 +451,10 @@
         const unitsPerPack = Math.max(1, parseInt(r.unitsPerPack, 10) || 1);
         const category = r.category || null;
         const expiry = r.expiry || null;
-        const key = type + '|' + name.toLowerCase();
+        const key = keyOf(type, name);
+        const provided = (field) => (fields
+          ? fields.has(field)
+          : Object.prototype.hasOwnProperty.call(r, field));
 
         let supplierId = null;
         const supName = String(r.supplier || '').trim();
@@ -458,38 +474,14 @@
           supplierId = sup.id;
         }
 
-        const existing = itemsByKey.get(key);
+        let existing = itemsByKey.get(key);
+        if (!existing && fields && !fields.has('type')) {
+          existing = itemsByName.get(normName(name));
+        }
+        const isNew = !existing;
 
-        if (existing) {
-          const { error } = await sb().from('items').update({
-            category,
-            unit,
-            pack_unit: packUnit,
-            units_per_pack: unitsPerPack,
-            reorder_level: reorder,
-            expiry_date: expiry,
-            supplier_id: supplierId
-          }).eq('id', existing.id);
-          if (error) throw error;
-
-          if (qty !== existing.qty) {
-            const delta = qty - existing.qty;
-            const res = await sb().rpc('record_stock_movement', {
-              p_item_id: existing.id,
-              p_direction: delta > 0 ? 'in' : 'out',
-              p_quantity: Math.abs(delta),
-              p_occurred_on: C.today(),
-              p_remarks: 'CSV import',
-              p_expiry: null,
-              p_lot: null,
-              p_reason: 'CSV import'
-            });
-            if (res.error) throw res.error;
-          }
-          existing.qty = qty;
-          updated++;
-        } else {
-          const { error } = await sb().rpc('create_item_with_stock', {
+        if (isNew) {
+          const { data: created, error } = await sb().rpc('create_item_with_stock', {
             p_type: type,
             p_name: name,
             p_category: category,
@@ -497,23 +489,89 @@
             p_pack_unit: packUnit,
             p_units_per_pack: unitsPerPack,
             p_reorder: reorder,
-            p_quantity: qty,
+            p_quantity: mode === 'set' ? qty : 0,
             p_occurred_on: C.today(),
-            p_remarks: 'CSV import',
+            p_remarks: remarks,
             p_expiry: expiry,
             p_lot: null,
-            p_reason: 'CSV import',
+            p_reason: mode === 'out' ? 'catalog' : 'opening',
             p_supplier_id: supplierId
           });
           if (error) throw error;
-          itemsByKey.set(key, { id: 'import-' + added, type, name, qty });
+          existing = {
+            id: created ? created.id : null,
+            type,
+            name,
+            unit,
+            qty: mode === 'set' ? qty : 0
+          };
+          itemsByKey.set(key, existing);
+          itemsByName.set(normName(name), existing);
           added++;
+        } else {
+          const patch = {};
+          if (provided('type')) patch.type = type;
+          if (provided('category')) patch.category = category;
+          if (provided('unit')) patch.unit = unit;
+          if (provided('packUnit')) patch.pack_unit = packUnit;
+          if (provided('unitsPerPack')) patch.units_per_pack = unitsPerPack;
+          if (provided('reorder')) patch.reorder_level = reorder;
+          if (provided('expiry')) patch.expiry_date = expiry;
+          if (provided('supplier')) patch.supplier_id = supplierId;
+          if (Object.keys(patch).length) {
+            const { error } = await sb().from('items').update(patch).eq('id', existing.id);
+            if (error) throw error;
+          }
+          updated++;
+        }
+
+        if (mode === 'set' && !isNew && qty !== existing.qty) {
+          const delta = qty - existing.qty;
+          const res = await sb().rpc('record_stock_movement', {
+            p_item_id: existing.id,
+            p_direction: delta > 0 ? 'in' : 'out',
+            p_quantity: Math.abs(delta),
+            p_occurred_on: C.today(),
+            p_remarks: remarks,
+            p_expiry: null,
+            p_lot: null,
+            p_reason: 'physical count'
+          });
+          if (res.error) throw res.error;
+          existing.qty = qty;
+        }
+
+        if (mode === 'out' && qty > 0) {
+          if (isNew || existing.qty <= 0 || !existing.id) {
+            skipped++;
+          } else {
+            const res = await sb().rpc('record_stock_movement', {
+              p_item_id: existing.id,
+              p_direction: 'out',
+              p_quantity: qty,
+              p_occurred_on: C.today(),
+              p_remarks: remarks,
+              p_expiry: null,
+              p_lot: null,
+              p_reason: 'issued'
+            });
+            if (res.error) {
+              skipped++;
+              warning = warning || res.error.message;
+            } else {
+              existing.qty = Math.max(0, existing.qty - qty);
+              issued++;
+            }
+          }
         }
       }
 
-      await writeAudit('Import CSV', `${added} added, ${updated} updated`, null);
+      const detail = `${added} added, ${updated} updated`
+        + (issued ? `, ${issued} issued` : '')
+        + (skipped ? `, ${skipped} skipped` : '');
+      await writeAudit('Import', detail, null);
       await reload();
-      return { added, updated };
+      return { added, updated, issued, skipped, warning };
     } catch (err) {
       return { error: err.message || String(err) };
     }

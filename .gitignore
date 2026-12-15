@@ -13,3 +13,6 @@ desktop.ini
 
 # Supabase (local DB scripts)
 supabase/
+
+# Local sample import files
+samples/

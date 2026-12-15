@@ -569,13 +569,21 @@ p {
 /* ---------- dashboard charts ---------- */
 .chart-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
   margin-top: 16px;
 }
 
+@media (max-width: 720px) {
+  .chart-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 .chart-grid .panel {
   margin-top: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 .chart-wide {
@@ -589,8 +597,12 @@ p {
   overflow: visible;
 }
 
+.chart-grid .panel>.chart-svg {
+  margin: auto;
+}
+
 .chart-donut {
-  max-width: 240px;
+  max-width: 190px;
   margin: 0 auto;
 }
 
