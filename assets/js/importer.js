@@ -25,10 +25,11 @@
     'stock no', 'stock number', 'stock #', 'item no', 'item number', 'no', 'number'
   ];
   const REMARKS_ALIASES = ['remarks', 'remark', 'notes', 'note', 'status'];
-  const COST_ALIASES = [
-    'unit cost', 'unit value', 'unit price', 'cost', 'price', 'value', 'amount',
-    'total cost', 'total amount'
+  const UNIT_COST_ALIASES = [
+    'unit cost', 'unit value', 'unit price', 'cost', 'price', 'value'
   ];
+  const TOTAL_COST_ALIASES = ['total cost', 'total amount', 'amount'];
+  const COST_ALIASES = [...UNIT_COST_ALIASES, ...TOTAL_COST_ALIASES];
   const PACKUNIT_ALIASES = ['pack unit', 'packaging'];
   const UNITSPERPACK_ALIASES = ['units per pack'];
 
@@ -158,7 +159,8 @@
     if (matches(label, REORDER_ALIASES)) return 'reorder';
     if (matches(label, ARTICLE_ALIASES)) return 'article';
     if (matches(label, STOCKNO_ALIASES) && !matches(label, QTY_ALIASES)) return 'stockNo';
-    if (matches(label, COST_ALIASES) && !matches(label, QTY_ALIASES)) return 'cost';
+    if (matches(label, TOTAL_COST_ALIASES) && !matches(label, QTY_ALIASES)) return 'totalCost';
+    if (matches(label, UNIT_COST_ALIASES) && !matches(label, QTY_ALIASES)) return 'unitCost';
     if (matches(label, REMARKS_ALIASES)) return 'remarks';
     if (matches(label, QTY_ALIASES)) return 'qty';
     if (matches(label, NAME_ALIASES)) return 'name';
@@ -193,7 +195,8 @@
 
   function defaultType(text) {
     const t = normalize(text);
-    if (/office|janitorial/.test(t)) return 'office';
+    if (/janitorial/.test(t)) return 'janitorial';
+    if (/office/.test(t)) return 'office';
     if (/medicine|drug|pharma/.test(t)) return 'medicine';
     return 'supply';
   }
@@ -227,6 +230,11 @@
   function toQty(value) {
     const n = parseFloat(String(value == null ? '' : value).replace(/[^0-9.\-]/g, ''));
     return isFinite(n) ? Math.max(0, Math.round(n)) : 0;
+  }
+
+  function toMoney(value) {
+    const n = parseFloat(String(value == null ? '' : value).replace(/[^0-9.\-]/g, ''));
+    return isFinite(n) ? Math.max(0, n) : 0;
   }
 
   function parseDate(value) {
@@ -280,6 +288,8 @@
     const reoCol = cols.find((c) => c.field === 'reorder');
     const packCol = cols.find((c) => c.field === 'packUnit');
     const uppCol = cols.find((c) => c.field === 'unitsPerPack');
+    const unitCostCol = cols.find((c) => c.field === 'unitCost');
+    const totalCostCol = cols.find((c) => c.field === 'totalCost');
 
     const error = !nameCols.length
       ? 'No item description/name column was found.'
@@ -306,14 +316,22 @@
         const typeVal = typeCol
           ? String(row[typeCol.index] == null ? '' : row[typeCol.index]).trim().toLowerCase()
           : '';
-        const type = ['medicine', 'supply', 'office'].includes(typeVal) ? typeVal : typeDefault;
+        const type = ['medicine', 'supply', 'office', 'janitorial'].includes(typeVal)
+          ? typeVal : typeDefault;
+        const qty = toQty(rawQty);
+        const rawUnitCost = unitCostCol ? row[unitCostCol.index] : '';
+        const rawTotalCost = totalCostCol ? row[totalCostCol.index] : '';
+        let unitCost = toMoney(rawUnitCost);
+        if (!unitCost && rawTotalCost && qty > 0) unitCost = toMoney(rawTotalCost) / qty;
+        unitCost = Math.round(unitCost * 100) / 100;
 
         records.push({
           type,
           name,
           cells: row,
           category: catCol ? String(row[catCol.index] == null ? '' : row[catCol.index]).trim() : '',
-          qty: toQty(rawQty),
+          qty,
+          unitCost,
           unit: unit || 'pcs',
           packUnit: packCol ? String(row[packCol.index] == null ? '' : row[packCol.index]).trim() : '',
           unitsPerPack: uppCol
@@ -352,6 +370,8 @@
     const typeDefault = defaultType([fileName || '', sheetName || '', headText].join(' '));
     const dataStart = findDataStart(grid, headerRow, cols);
     const built = buildRecords(grid, cols, dataStart, form, typeDefault);
+    const docNo = extractDocNo(grid, headerRow);
+    if (docNo) built.records.forEach((r) => { r.poNo = docNo; });
     const qtyCandidates = cols
       .filter((c) => c.field === 'qty')
       .map((c) => ({ index: c.index, label: c.label, headerCell: c.headerCell }));
@@ -367,7 +387,7 @@
       error: built.error,
       form,
       typeDefault,
-      docNo: extractDocNo(grid, headerRow),
+      docNo,
       headerRow: headerRow + 1,
       totalRows: grid.length,
       sheetName: sheetName || '',

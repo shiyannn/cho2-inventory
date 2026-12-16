@@ -18,6 +18,13 @@
                 document.documentElement.setAttribute('data-theme', t);
             } catch (e) { }
         })();
+        (function () {
+            try {
+                var f = localStorage.getItem('cho2_font');
+                if (['xs', 'sm', 'md', 'lg', 'xl'].indexOf(f) < 0) f = 'md';
+                document.documentElement.setAttribute('data-font', f);
+            } catch (e) { }
+        })();
     </script>
 
     <link rel="icon" href="assets/img/logo.jpg" type="image/jpeg">
@@ -58,18 +65,22 @@
                 <button type="button" class="nav-item" data-view="medicines" title="Medicines">Medicines</button>
                 <button type="button" class="nav-item" data-view="supplies" title="Medical supplies">Supplies</button>
                 <button type="button" class="nav-item" data-view="office" title="Office supplies">Office</button>
+                <button type="button" class="nav-item" data-view="janitorial" title="Janitorial supplies">Janitorial</button>
                 <button type="button" class="nav-item" data-view="stockin" title="Stock in">Stock In</button>
                 <button type="button" class="nav-item" data-view="stockout" title="Stock out">Stock Out</button>
                 <button type="button" class="nav-item" data-view="count" title="Physical count">Count</button>
+                <button type="button" class="nav-item" data-view="reorder" title="Restock suggestions">Reorder</button>
                 <button type="button" class="nav-item" data-view="expiry" title="Expiration monitoring">Expiry</button>
                 <button type="button" class="nav-item" data-view="suppliers" title="Suppliers">Suppliers</button>
                 <button type="button" class="nav-item" data-view="reports" title="Reports">Reports</button>
+                <button type="button" class="nav-item" data-view="forms" title="Printable forms">Forms</button>
                 <button type="button" class="nav-item" data-view="audit" title="Audit trail">Audit</button>
+                <button type="button" class="nav-item" data-view="settings" title="Settings">Settings</button>
             </nav>
 
             <div class="sidebar-bottom">
                 <div class="user-chip" id="user-chip" hidden>
-                    <button type="button" class="linkbtn user-name" id="user-name" title="Open my profile"></button>
+                    <button type="button" class="linkbtn user-name" id="user-name" title="Open settings"></button>
                     <button type="button" class="linkbtn" id="signout">Sign out</button>
                 </div>
             </div>
@@ -95,12 +106,11 @@
                 <div class="top-meta">
                     <input id="global-search" class="global-search" type="search" placeholder="Search…"
                         aria-label="Search current view">
-                    <button type="button" id="theme-toggle" class="chip theme-toggle" aria-pressed="false"
-                        aria-label="Switch to dark mode">Dark</button>
                     <span class="chip" id="today-chip">Today</span>
                 </div>
             </div>
 
+            <div id="alert-banner"></div>
             <div id="view"></div>
         </main>
 
@@ -161,6 +171,7 @@
     <script defer src="assets/js/store.js"></script>
     <script defer src="assets/js/ui.js"></script>
     <script defer src="assets/js/charts.js"></script>
+    <script defer src="assets/js/forms.js"></script>
     <script defer src="assets/js/views.js"></script>
     <script defer src="assets/js/auth.js"></script>
     <script defer src="assets/js/app.js"></script>

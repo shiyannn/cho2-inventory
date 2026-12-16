@@ -11,23 +11,67 @@
   /* ---- theme ---- */
   const root = document.documentElement;
 
+  function syncChoice(attr, value) {
+    document.querySelectorAll('[' + attr + ']').forEach((btn) => {
+      const on = btn.getAttribute(attr) === value;
+      btn.classList.toggle('on', on);
+      btn.setAttribute('aria-pressed', String(on));
+    });
+  }
+
   function applyTheme(theme, persist) {
-    root.setAttribute('data-theme', theme);
-    const btn = $('#theme-toggle');
-    if (btn) {
-      const dark = theme === 'dark';
-      btn.textContent = dark ? 'Light' : 'Dark';
-      btn.setAttribute('aria-pressed', String(dark));
-      btn.setAttribute('aria-label', dark ? 'Switch to light mode' : 'Switch to dark mode');
-      btn.title = btn.getAttribute('aria-label');
-    }
+    const value = theme === 'dark' ? 'dark' : 'light';
+    root.setAttribute('data-theme', value);
+    syncChoice('data-theme-choice', value);
     if (persist) {
-      try { localStorage.setItem('cho2_theme', theme); } catch (err) { /* ignore */ }
+      try { localStorage.setItem('cho2_theme', value); } catch (err) { /* ignore */ }
     }
   }
 
-  function toggleTheme() {
-    applyTheme(root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark', true);
+  function applyFont(size, persist) {
+    const list = C.FONT_SIZES;
+    const value = list.includes(size) ? size : 'md';
+    root.setAttribute('data-font', value);
+    const idx = list.indexOf(value);
+    const pct = list.length > 1 ? (idx / (list.length - 1)) * 100 : 0;
+
+    const fill = document.querySelector('.font-fill');
+    if (fill) fill.style.width = pct + '%';
+    const thumb = document.querySelector('.font-thumb');
+    if (thumb) thumb.style.left = pct + '%';
+    document.querySelectorAll('.font-dot').forEach((dot) => {
+      const i = Number(dot.dataset.index);
+      dot.classList.toggle('on', i <= idx);
+      dot.setAttribute('aria-pressed', String(i === idx));
+    });
+    const steps = document.querySelectorAll('.font-step');
+    if (steps[0]) steps[0].disabled = idx === 0;
+    if (steps[1]) steps[1].disabled = idx === list.length - 1;
+
+    if (persist) {
+      try { localStorage.setItem('cho2_font', value); } catch (err) { /* ignore */ }
+    }
+  }
+
+  function setTheme(theme) {
+    applyTheme(theme, true);
+  }
+
+  function setFontSize(size) {
+    applyFont(size, true);
+  }
+
+  function setFontIndex(index) {
+    const list = C.FONT_SIZES;
+    const idx = Math.max(0, Math.min(list.length - 1, Number(index) || 0));
+    applyFont(list[idx], true);
+  }
+
+  function stepFont(delta) {
+    const list = C.FONT_SIZES;
+    let idx = list.indexOf(root.getAttribute('data-font') || 'md');
+    if (idx < 0) idx = list.indexOf('md');
+    setFontIndex(idx + Number(delta));
   }
 
   /* ---- mobile navigation drawer ---- */
@@ -99,6 +143,7 @@
       await C.store.ready();
       if (cur !== view) return;
       updateAlertBadge();
+      renderAlertBanner();
       $('#view').innerHTML = C.views[view]();
     } catch (err) {
       if (cur !== view) return;
@@ -113,6 +158,39 @@
     const count = S.items.filter((i) => C.isLow(i) || C.isExpired(i) || C.isSoon(i)).length;
     badge.textContent = count;
     badge.hidden = !count;
+  }
+
+  function renderAlertBanner() {
+    const host = document.querySelector('#alert-banner');
+    if (!host) return;
+    try {
+      if (sessionStorage.getItem('cho2_alert_dismissed') === '1') { host.innerHTML = ''; return; }
+    } catch (err) { /* ignore */ }
+    if (!C.store.isLoaded()) { host.innerHTML = ''; return; }
+    const S = C.store.get();
+    const low = S.items.filter(C.isLow);
+    const expired = S.items.filter(C.isExpired);
+    const soon = S.items.filter((i) => C.isSoon(i));
+    const flagged = new Set([...low, ...expired, ...soon].map((i) => i.id));
+    if (!flagged.size) { host.innerHTML = ''; return; }
+    const parts = [];
+    if (low.length) parts.push(`${low.length} low on stock`);
+    if (expired.length) parts.push(`${expired.length} expired`);
+    if (soon.length) parts.push(`${soon.length} expiring soon`);
+    host.innerHTML = `<div class="alertbar ${expired.length ? 'red' : 'amber'}" role="alert">`
+      + `<div><p class="alert-title">${flagged.size} item${flagged.size === 1 ? '' : 's'} need attention</p>`
+      + `<p class="alert-detail">${parts.join(' · ')}</p></div>`
+      + `<div class="alert-actions">`
+      + (low.length ? `<button type="button" onclick="go('reorder')">Review restock</button>` : '')
+      + (expired.length || soon.length ? `<button type="button" onclick="go('expiry')">Review expiry</button>` : '')
+      + `<button type="button" class="linkbtn" onclick="dismissAlerts()">Dismiss</button>`
+      + `</div></div>`;
+  }
+
+  function dismissAlerts() {
+    try { sessionStorage.setItem('cho2_alert_dismissed', '1'); } catch (err) { /* ignore */ }
+    const host = document.querySelector('#alert-banner');
+    if (host) host.innerHTML = '';
   }
 
   function retry() {
@@ -136,6 +214,87 @@
     go(cur);
   }
 
+  function setReorderType(key) {
+    C.reorderType = key;
+    go(cur);
+  }
+
+  function openPrintWindow() {
+    const win = window.open('', '_blank');
+    if (!win) {
+      toast('Allow pop-ups for this site to open the print view.');
+      return null;
+    }
+    try {
+      win.document.write('<p style="font-family:sans-serif;padding:24px">Preparing print view…</p>');
+    } catch (err) { /* ignore */ }
+    return win;
+  }
+
+  function writeAndPrint(win, html) {
+    win.document.open();
+    win.document.write(html);
+    win.document.close();
+    win.focus();
+    setTimeout(() => { try { win.print(); } catch (err) { /* ignore */ } }, 300);
+  }
+
+  function reorderItems() {
+    const S = C.store.get();
+    const filter = C.reorderType || 'all';
+    return S.items
+      .filter((i) => C.isLow(i) && C.matches(i)
+        && (filter === 'all' || i.type === filter))
+      .sort((a, b) => (a.type + '|' + (a.category || '') + '|' + a.name)
+        .localeCompare(b.type + '|' + (b.category || '') + '|' + b.name));
+  }
+
+  function printRestock() {
+    const items = reorderItems();
+    if (!items.length) return toast('No items need restocking.');
+    const win = openPrintWindow();
+    if (!win) return;
+    const html = C.forms.restock({ items, type: C.reorderType || 'all', asOf: C.today() });
+    writeAndPrint(win, html);
+  }
+
+  async function printForm(event) {
+    if (event) event.preventDefault();
+    const kind = ($('#form-kind') || {}).value || 'ris';
+    const type = ($('#form-type') || {}).value || 'all';
+    const from = (($('#form-from') || {}).value || '').trim();
+    const to = (($('#form-to') || {}).value || '').trim() || C.today();
+    const poNo = (($('#form-po') || {}).value || '').trim();
+    if ((kind === 'ris' || kind === 'summary') && !from) return toast('Choose a from date.');
+    if (from && to && from > to) return toast('The from date must be on or before the to date.');
+
+    const win = openPrintWindow();
+    if (!win) return;
+
+    try {
+      const S = C.store.get();
+      let html;
+      if (kind === 'physical') {
+        const items = S.items
+          .filter((i) => type === 'all' || i.type === type)
+          .sort((a, b) => (a.type + '|' + (a.category || '') + '|' + a.name)
+            .localeCompare(b.type + '|' + (b.category || '') + '|' + a.name));
+        html = C.forms.physicalCount({ items, type, asOf: to });
+      } else {
+        const res = await C.store.fetchMovements(from, to);
+        if (res.error) { try { win.close(); } catch (err) {} return toast(res.error); }
+        const movements = res.rows.filter((m) => type === 'all' || m.type === type);
+        html = kind === 'ris'
+          ? C.forms.ris({ movements, type, poNo, from, to })
+          : C.forms.summary({ movements, type, poNo, from, to });
+      }
+      writeAndPrint(win, html);
+    } catch (err) {
+      try { win.close(); } catch (closeErr) { /* ignore */ }
+      toast(err.message || String(err));
+    }
+  }
+
   /* ---- realtime ---- */
   let rtTimer = null;
   function scheduleRefresh() {
@@ -143,6 +302,7 @@
     rtTimer = setTimeout(async () => {
       try { await C.store.reload(); } catch (err) { return; }
       updateAlertBadge();
+      renderAlertBanner();
       const ae = document.activeElement;
       const typing = ae && /^(INPUT|SELECT|TEXTAREA)$/.test(ae.tagName);
       if (!typing && !C.editingId) go(cur);
@@ -331,8 +491,10 @@
     const S = C.store.get();
     const rows = what === 'inventory'
       ? [
-        ['Type', 'Name', 'Category', 'Qty', 'Unit', 'Pack Unit', 'Units Per Pack', 'Reorder', 'Expiry', 'Supplier'],
-        ...S.items.map((i) => [i.type, i.name, i.category, i.qty, i.unit, i.packUnit, i.unitsPerPack, i.reorder, i.expiry, C.store.supplierName(i.supplier)])
+        ['Type', 'Name', 'Category', 'P.O. No.', 'Qty', 'Unit', 'Pack Unit', 'Units Per Pack', 'Unit Cost', 'Total Cost', 'Reorder', 'Expiry', 'Supplier'],
+        ...S.items.map((i) => [i.type, i.name, i.category, i.po, i.qty, i.unit, i.packUnit, i.unitsPerPack,
+          Number(i.unitCost) || 0, (Number(i.qty) || 0) * (Number(i.unitCost) || 0),
+          i.reorder, i.expiry, C.store.supplierName(i.supplier)])
       ]
       : [['When', 'Action', 'Details', 'By'], ...S.log.map((l) => [l.t, l.action, l.detail, l.actor || ''])];
 
@@ -457,7 +619,7 @@
     actionSel.value = state.action;
 
     const typeSel = document.createElement('select');
-    ['medicine', 'supply', 'office'].forEach((t) => {
+    ['medicine', 'supply', 'office', 'janitorial'].forEach((t) => {
       const o = document.createElement('option');
       o.value = t;
       o.textContent = t;
@@ -747,6 +909,7 @@
 
     if (!inApp) {
       inApp = true;
+      try { sessionStorage.removeItem('cho2_alert_dismissed'); } catch (err) { /* ignore */ }
       go('dashboard');
     }
   }
@@ -802,9 +965,11 @@
     const forgot = $('#forgot');
     if (forgot) forgot.addEventListener('click', onForgot);
 
-    const themeBtn = $('#theme-toggle');
-    if (themeBtn) themeBtn.addEventListener('click', toggleTheme);
     applyTheme(root.getAttribute('data-theme') === 'dark' ? 'dark' : 'light', false);
+    applyFont(root.getAttribute('data-font') || 'md', false);
+
+    const userName = $('#user-name');
+    if (userName) userName.addEventListener('click', () => go('settings'));
 
     const navToggle = $('#nav-toggle');
     if (navToggle) navToggle.addEventListener('click', toggleNav);
@@ -835,11 +1000,13 @@
 
   /* inline handlers resolve against window */
   Object.assign(window, {
-    go, retry, sortBy, setExpiryFilter, setPage,
+    go, retry, sortBy, setExpiryFilter, setPage, setReorderType,
     saveItem, editItem, cancelEdit, delItem, syncItemId, moveStock, undo,
     openStockCard, submitCount,
+    printForm, printRestock, dismissAlerts,
     saveSup, editSup, delSup,
     saveProfile, changePassword,
+    setTheme, setFontSize, setFontIndex, stepFont,
     exportCSV, importCSV, migrateLocal
   });
 

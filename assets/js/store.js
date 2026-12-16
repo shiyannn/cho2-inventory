@@ -15,6 +15,8 @@
     type: r.type,
     name: r.name,
     category: r.category || '',
+    po: r.po_no || '',
+    unitCost: Number(r.unit_cost) || 0,
     unit: r.unit || 'pcs',
     packUnit: r.pack_unit || '',
     unitsPerPack: Math.max(1, parseInt(r.units_per_pack, 10) || 1),
@@ -173,6 +175,8 @@
     const expiry = data.expiry || null;
     const supplier = data.supplier || null;
     const category = String(data.category || '').trim() || null;
+    const poNo = String(data.poNo || '').trim() || null;
+    const unitCost = Math.max(0, parseFloat(data.unitCost) || 0);
     const wanted = Math.max(0, parseInt(data.qty, 10) || 0);
 
     const clash = cache.items.find((i) =>
@@ -222,7 +226,9 @@
         p_units_per_pack: unitsPerPack,
         p_reorder: reorder,
         p_expiry: expiry,
-        p_supplier_id: supplier
+        p_supplier_id: supplier,
+        p_po_no: poNo,
+        p_unit_cost: unitCost
       });
       if (res.error) return { error: res.error.message };
       // 'Edit Item' is recorded by the update_item_details RPC
@@ -241,7 +247,9 @@
         p_expiry: expiry,
         p_lot: null,
         p_reason: 'opening',
-        p_supplier_id: supplier
+        p_supplier_id: supplier,
+        p_po_no: poNo,
+        p_unit_cost: unitCost
       });
       if (error) return { error: error.message };
     }
@@ -369,6 +377,35 @@
     return { item, opening, rows };
   }
 
+  async function fetchMovements(from, to) {
+    if (!sb()) return { error: 'Supabase client did not load.' };
+    const { data, error } = await sb()
+      .from('stock_movements')
+      .select('item_id, direction, quantity, occurred_on, remarks, reason, reversed, items(name, unit, category, po_no, type)')
+      .eq('reversed', false)
+      .eq('direction', 'out')
+      .gte('occurred_on', from)
+      .lte('occurred_on', to)
+      .order('occurred_on', { ascending: true });
+    if (error) return { error: error.message };
+    const rows = (data || []).map((m) => {
+      const item = m.items || {};
+      return {
+        itemId: m.item_id,
+        name: item.name || 'Item',
+        unit: item.unit || '',
+        category: item.category || '',
+        po: item.po_no || '',
+        type: item.type || '',
+        qty: m.quantity,
+        reason: m.reason || '',
+        remarks: m.remarks || '',
+        date: m.occurred_on
+      };
+    });
+    return { rows };
+  }
+
   /* ---- suppliers ---- */
   async function saveSupplier(data) {
     if (!sb()) return { error: 'Supabase client did not load.' };
@@ -441,7 +478,7 @@
         const name = String(r.name || '').trim();
         if (!name) continue;
 
-        const type = ['medicine', 'supply', 'office'].includes(String(r.type || '').toLowerCase())
+        const type = ['medicine', 'supply', 'office', 'janitorial'].includes(String(r.type || '').toLowerCase())
           ? String(r.type).toLowerCase()
           : 'medicine';
         const qty = Math.max(0, parseInt(r.qty, 10) || 0);
@@ -495,7 +532,9 @@
             p_expiry: expiry,
             p_lot: null,
             p_reason: mode === 'out' ? 'catalog' : 'opening',
-            p_supplier_id: supplierId
+            p_supplier_id: supplierId,
+            p_po_no: r.poNo || null,
+            p_unit_cost: Math.max(0, Number(r.unitCost) || 0)
           });
           if (error) throw error;
           existing = {
@@ -518,6 +557,8 @@
           if (provided('reorder')) patch.reorder_level = reorder;
           if (provided('expiry')) patch.expiry_date = expiry;
           if (provided('supplier')) patch.supplier_id = supplierId;
+          if (Number(r.unitCost) > 0) patch.unit_cost = Number(r.unitCost);
+          if (r.poNo) patch.po_no = r.poNo;
           if (Object.keys(patch).length) {
             const { error } = await sb().from('items').update(patch).eq('id', existing.id);
             if (error) throw error;
@@ -593,6 +634,7 @@
     undoLog,
     reconcile,
     fetchItemHistory,
+    fetchMovements,
     saveSupplier,
     deleteSupplier,
     importItems

@@ -564,3 +564,177 @@ Not required for v1.
 
 **Suggested order:** 14.1 (done) → 14.2 must-haves (done) → P1 #3 (alerts) → P1 #4–#6 (reporting + staff) → P1 #8–#9 (hardening) → P2.
 
+---
+
+## 15. Messenger integration via webhook (plan)
+
+### 15.1 Goal
+
+Let staff message suppliers (and optionally each other) from inside the inventory app, using the
+suppliers' existing Facebook Messenger accounts — no separate Messenger login, no alt-tab. Messages
+flow both ways: staff compose in the app, suppliers reply in Messenger, replies appear in-app.
+
+### 15.2 Key constraint (read first)
+
+A static site (Render) cannot receive Facebook's webhook. The integration therefore needs a small
+serverless backend:
+
+- **Supabase Edge Functions** (Deno) host the public webhook + the outbound send endpoint.
+- The existing static frontend stays where it is; it talks to those functions and to Supabase tables.
+
+Facebook Messenger Platform has hard rules we must design around:
+
+- **A supplier must message the Page first** (or click an `m.me` link) before we can get their
+  **PSID** (page-scoped user id). We cannot message a supplier who never contacted the Page.
+- **24-hour messaging window**: normal replies (`messaging_type: RESPONSE`) are only allowed within
+  24h of the supplier's last message. Outside that window you need message tags / a paid or
+  reviewed feature. Plan for "reply within 24h" and show a warning when it lapses.
+- **App Review + Business verification** are required before the app can message real users outside
+  test mode (app admins/testers can test immediately).
+- Attachments (images/PDFs) arrive as URLs that can expire — we must download and re-host if we
+  want to keep them.
+
+### 15.3 Components
+
+| Piece | Where | Responsibility |
+|-------|-------|----------------|
+| Inbound webhook | Supabase Edge Function `messenger-webhook` | Verify Facebook challenge (GET) and signature (POST); store incoming messages; link PSID → supplier; realtime update. |
+| Outbound send | Supabase Edge Function `messenger-send` | Authenticated staff call it with `{ conversation_id, text }`; it calls the Graph API, then records the outbound message. |
+| Data | Supabase Postgres | `conversations`, `messages`, `messenger_channels` (+ realtime). |
+| UI | Static app | `Messages` tab: thread list + chat pane; realtime; unread badge; `m.me` link generator. |
+| Secrets | Supabase secrets | `FB_APP_SECRET`, `FB_PAGE_ACCESS_TOKEN`, `FB_VERIFY_TOKEN`, `FB_PAGE_ID` — never in the repo. |
+
+### 15.4 Data model (SQL sketch)
+
+```sql
+-- Map a Facebook PSID to one of our suppliers (or to a staff member for internal chat)
+create table public.messenger_channels (
+  id          uuid primary key default gen_random_uuid(),
+  page_id     text not null,
+  psid        text not null,
+  supplier_id uuid references public.suppliers(id) on delete cascade,
+  display_name text,
+  linked_at   timestamptz not null default now(),
+  unique (page_id, psid)
+);
+
+create table public.conversations (
+  id              uuid primary key default gen_random_uuid(),
+  channel         text not null check (channel in ('messenger', 'internal')),
+  supplier_id     uuid references public.suppliers(id) on delete set null,
+  psid            text,                       -- messenger threads
+  subject         text,
+  last_message_at timestamptz,
+  created_at      timestamptz not null default now()
+);
+
+create table public.messages (
+  id              uuid primary key default gen_random_uuid(),
+  conversation_id uuid not null references public.conversations(id) on delete cascade,
+  direction       text not null check (direction in ('in', 'out')),
+  body            text,
+  attachments     jsonb,                      -- re-hosted URLs + type
+  fb_message_id   text unique,                -- dedupe webhook retries
+  sender_psid     text,
+  sender_profile  uuid references public.profiles(id),
+  status          text not null default 'received'
+                    check (status in ('received', 'sent', 'failed')),
+  error           text,
+  created_at      timestamptz not null default now()
+);
+
+create index messages_conv_idx on public.messages (conversation_id, created_at);
+alter publication supabase_realtime add table public.messages;
+```
+
+RLS: `authenticated` users may **select** both tables; all writes go through the edge functions
+(service role), so the client cannot forge messages. Mirrors the existing "writes only via RPC"
+pattern used for stock.
+
+### 15.5 Flows
+
+**Inbound (supplier → app)**
+1. Supplier replies in Messenger.
+2. Facebook `POST`s to `messenger-webhook`.
+3. Function verifies `X-Hub-Signature-256` (HMAC-SHA256 with `FB_APP_SECRET`), parses
+   `entry[].messaging[]`.
+4. Resolve the `conversation` by `(page_id, psid)`; create it + link `messenger_channels` on first
+   contact. On first message, also read `referral.ref` (from our `m.me/...?...ref=<supplier_id>`
+   link) to auto-link the right supplier.
+5. Insert into `messages` (dedupe on `fb_message_id`). Realtime pushes it to open app tabs.
+6. Return `200` fast; do heavy work (attachment download) after ack if possible.
+
+**Outbound (app → supplier)**
+1. Staff types in the chat pane → client calls `messenger-send` with the JWT.
+2. Function checks the 24h window; if allowed, `POST`s to
+   `https://graph.facebook.com/v21.0/me/messages` with the Page token.
+3. On success insert the outbound `messages` row (status `sent`); on failure status `failed` + error.
+4. Realtime updates all open tabs.
+
+**Linking a new supplier**
+- Add a "Connect Messenger" action on the supplier row that opens
+  `https://m.me/<page>?ref=<supplier_id>`; the `ref` comes back in the webhook referral and links
+  the PSID automatically. Also match an inbound PSID to an existing supplier by phone/number if we
+  later collect it (optional).
+
+**Internal staff chat (optional, phase 2)**
+- Same `conversations`/`messages` tables with `channel = 'internal'` and `sender_profile` set; no
+  edge function needed — reads via RLS, writes via a small RPC. Delivers the "message staff" part
+  without Facebook.
+
+### 15.6 Frontend work
+
+- `config.js`: add `messages` to `PAGES`; `index.html`: add a `Messages` nav item.
+- `store.js`: `loadConversations()`, `loadMessages(id)`, `sendMessage(id, text)` (calls the edge
+  function), and subscribe to `messages` realtime.
+- `views.js`: `V.messages` — two-pane layout (thread list left, chat right), composer, unread
+  badges, "reply window closed" notice, attachment previews.
+- `styles.css`: chat layout + message bubbles (reuse existing tokens, dark-mode aware).
+- `app.js`: wire inline handlers, keep the active thread on realtime updates.
+
+### 15.7 Facebook / Supabase setup (manual, one-time)
+
+1. Create a Facebook App (type: Business) → add the **Messenger** product.
+2. Connect the clinic's **Facebook Page** (need admin access) and generate a **Page Access Token**.
+3. Set env/secrets in Supabase: `FB_PAGE_ID`, `FB_PAGE_ACCESS_TOKEN`, `FB_APP_SECRET`,
+   `FB_VERIFY_TOKEN` (a random string we choose).
+4. Deploy `messenger-webhook` and register its URL + verify token in the App's webhook settings;
+   subscribe to `messages`, `messaging_postbacks`, `message_reactions`.
+5. Add `pages_messaging` (and `pages_manage_metadata`) scopes; submit for **App Review** for
+   production use. Until approved, only app admins/testers can chat.
+6. Deploy `messenger-send`; lock it behind Supabase JWT auth.
+
+### 15.8 Phased rollout
+
+| Phase | Deliverable | Done when |
+|-------|-------------|-----------|
+| M0 | DB tables + RLS + realtime; internal staff chat | Staff can message each other in-app. |
+| M1 | Facebook App/Page/token set up (manual) | Test webhook receives events from a Page tester. |
+| M2 | `messenger-webhook` inbound | A tester's Messenger reply shows up in the app. |
+| M3 | `messenger-send` outbound + window check | Replying in-app delivers in Messenger. |
+| M4 | Supplier linking (`m.me?ref=`) + chat UI polish | Supplier threads auto-link and render cleanly. |
+| M5 | Hardening (signature, dedupe, retries, attachments, logs) | Reliable under retries + bad input. |
+
+### 15.9 Testing checklist
+
+- Webhook GET challenge returns `hub.challenge` only for the correct verify token.
+- Bad/missing `X-Hub-Signature-256` is rejected (401).
+- Duplicate `fb_message_id` does not double-insert.
+- Unknown PSID creates a conversation instead of erroring.
+- Outbound beyond 24h is blocked with a clear message.
+- Failed Graph API call records `status=failed` + `error` and surfaces it in the UI.
+- RLS: non-authenticated cannot read `messages`; clients cannot insert messages directly.
+- Realtime: two browsers see the same thread update.
+
+### 15.10 Risks & open decisions
+
+- **Page access + App Review timeline** — biggest unknown; needs the clinic's Facebook Page admin.
+- **Proactive messaging is not allowed** without the supplier contacting first; communicate this to staff.
+- **Staff-to-supplier only, or also staff-to-staff?** Internal chat (M0) is cheap and useful on its own.
+- **Attachments**: re-host vs link-only (expiry). Start link-only, add Storage download later.
+- **Cost/complexity**: Edge Functions + external API add moving parts; keep the webhook minimal and
+  idempotent.
+
+> Prerequisite to start M1/M2: admin access to the clinic's Facebook Page and permission to create a
+> Facebook App.
+

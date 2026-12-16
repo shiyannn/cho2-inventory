@@ -8,7 +8,15 @@
 
   const isAdmin = () => !!(C.auth && C.auth.isAdmin());
 
-  const typeLabel = (type) => ({ medicine: 'Medicine', supply: 'Supply', office: 'Office' }[type] || type);
+  const typeLabel = (type) => ({
+    medicine: 'Medicine', supply: 'Supply', office: 'Office', janitorial: 'Janitorial'
+  }[type] || type);
+
+  const money = (n) => '₱' + (Number(n) || 0).toLocaleString(undefined, {
+    minimumFractionDigits: 2, maximumFractionDigits: 2
+  });
+
+  const totalCost = (i) => (Number(i.qty) || 0) * (Number(i.unitCost) || 0);
 
   const qtyLabel = (i) => {
     const base = `${i.qty} ${C.esc(i.unit)}`;
@@ -44,17 +52,13 @@
     const medicines = S.items.filter((i) => i.type === 'medicine');
     const supplies = S.items.filter((i) => i.type === 'supply');
     const office = S.items.filter((i) => i.type === 'office');
+    const janitorial = S.items.filter((i) => i.type === 'janitorial');
     const low = C.sortList(S.items.filter((i) => C.isLow(i) && C.matches(i)), {
       name: (i) => i.name, qty: (i) => i.qty, reorder: (i) => i.reorder
     });
     const expiring = C.sortList(S.items.filter((i) => (C.isExpired(i) || C.isSoon(i)) && C.matches(i)), {
       name: (i) => i.name, expiry: (i) => i.expiry || '', days: (i) => C.days(i.expiry)
     });
-
-    const lowAll = S.items.filter(C.isLow);
-    const expiredAll = S.items.filter(C.isExpired);
-    const soonAll = S.items.filter((i) => C.isSoon(i));
-    const flagged = new Set([...lowAll, ...expiredAll, ...soonAll].map((i) => i.id));
 
     /* ---- charts ---- */
     const TREND_DAYS = 14;
@@ -83,7 +87,8 @@
     const mix = [
       { label: 'Medicines', value: medicines.length, color: 'var(--primary)' },
       { label: 'Medical supplies', value: supplies.length, color: '#0284C7' },
-      { label: 'Office supplies', value: office.length, color: '#7C3AED' }
+      { label: 'Office supplies', value: office.length, color: '#7C3AED' },
+      { label: 'Janitorial supplies', value: janitorial.length, color: '#059669' }
     ];
 
     const expiryLabels = ['Expired', '0-30', '31-60', '61-90', '> 90', 'No expiry'];
@@ -129,25 +134,12 @@
       })
       + `</div>`
       + `</div>`;
-    const parts = [];
-    if (lowAll.length) parts.push(`${lowAll.length} low on stock`);
-    if (expiredAll.length) parts.push(`${expiredAll.length} expired`);
-    if (soonAll.length) parts.push(`${soonAll.length} expiring soon`);
 
-    const banner = flagged.size
-      ? `<div class="alertbar ${expiredAll.length ? 'red' : 'amber'}" role="alert">`
-        + `<div><p class="alert-title">${flagged.size} item${flagged.size === 1 ? '' : 's'} need attention</p>`
-        + `<p class="alert-detail">${parts.join(' · ')}</p></div>`
-        + `<div class="alert-actions">`
-        + (lowAll.length ? `<button type="button" onclick="go('lowstock')">Review low stock</button>` : '')
-        + (expiredAll.length || soonAll.length ? `<button type="button" onclick="go('expiry')">Review expiry</button>` : '')
-        + `</div></div>`
-      : '';
-
-    return banner + `<div class="stats">`
+    return `<div class="stats">`
       + C.card('medicine-card', 'Total Medicines', medicines.length)
       + C.card('supplies-card', 'Medical Supplies', supplies.length)
       + C.card('office-card', 'Office Supplies', office.length)
+      + C.card('janitorial-card', 'Janitorial Supplies', janitorial.length)
       + C.card('lowstock-card', 'Low Stock Items', S.items.filter(C.isLow).length)
       + C.card('expiry-card', 'Expiring Soon', S.items.filter((i) => C.isExpired(i) || C.isSoon(i)).length)
       + `</div>`
@@ -173,7 +165,10 @@
       {
         name: (i) => i.name,
         category: (i) => i.category || '',
+        po: (i) => i.po || '',
         qty: (i) => i.qty,
+        unitCost: (i) => Number(i.unitCost) || 0,
+        totalCost: (i) => totalCost(i),
         reorder: (i) => i.reorder,
         expiry: (i) => i.expiry || '',
         supplier: (i) => C.store.supplierName(i.supplier)
@@ -181,13 +176,17 @@
     );
 
     return C.tbl(
-      [C.th('Name', 'name'), C.th('Category', 'category'), C.th('Qty', 'qty'),
+      [C.th('Name', 'name'), C.th('Category', 'category'), C.th('P.O. No.', 'po'),
+       C.th('Qty', 'qty'), C.th('Unit Cost', 'unitCost'), C.th('Total Cost', 'totalCost'),
        C.th('Reorder', 'reorder'), C.th('Expiry', 'expiry'), C.th('Supplier', 'supplier'),
        'Status', ''],
       list.map((i) => [
         `<button class="linkbtn" onclick="openStockCard('${i.id}')">${C.esc(i.name)}</button>`,
         C.esc(i.category),
+        C.esc(i.po) || '—',
         qtyLabel(i),
+        money(i.unitCost),
+        money(totalCost(i)),
         i.reorder,
         i.expiry || '—',
         C.esc(C.store.supplierName(i.supplier)),
@@ -214,6 +213,8 @@
       + (item ? `<input type="hidden" name="originalQty" value="${item.qty}">` : '')
       + C.fld('Name', `<input name="name" required value="${val('name', '')}">`)
       + C.fld('Category', `<input name="category" value="${val('category', '')}">`)
+      + C.fld('P.O. No.', `<input name="poNo" value="${val('po', '')}">`)
+      + C.fld('Unit cost (₱)', `<input name="unitCost" type="number" min="0" step="0.01" value="${item ? item.unitCost : 0}">`)
       + C.fld('Unit of measure (box, tablet…)', `<input name="unit" placeholder="pcs" value="${val('unit', '')}">`)
       + C.fld('Pack unit (optional, e.g. box)', `<input name="packUnit" placeholder="box" value="${val('packUnit', '')}">`)
       + C.fld('Units per pack', `<input name="unitsPerPack" type="number" min="1" value="${item ? item.unitsPerPack : 1}">`)
@@ -239,6 +240,7 @@
   V.medicines = () => itemView('medicine');
   V.supplies = () => itemView('supply');
   V.office = () => itemView('office');
+  V.janitorial = () => itemView('janitorial');
 
   function stockView(dir) {
     const S = C.store.get();
@@ -369,7 +371,9 @@
     return C.panel('Summary', C.tbl(['Measure', 'Value'], [
       ['Medicines (items / total units)', `${S.items.filter((i) => i.type === 'medicine').length} / ${units('medicine')}`],
       ['Office supplies (items / total units)', `${S.items.filter((i) => i.type === 'office').length} / ${units('office')}`],
+      ['Janitorial supplies (items / total units)', `${S.items.filter((i) => i.type === 'janitorial').length} / ${units('janitorial')}`],
       ['Supplies (items / total units)', `${S.items.filter((i) => i.type === 'supply').length} / ${units('supply')}`],
+      ['Total inventory value', money(S.items.reduce((a, i) => a + totalCost(i), 0))],
       ['Low stock items', S.items.filter(C.isLow).length],
       ['Expired items', S.items.filter(C.isExpired).length],
       ['Expiring within ' + C.SOON + ' days', S.items.filter(C.isSoon).length]
@@ -415,7 +419,9 @@
     const d = C.cardData;
     if (!d || !d.item) return '<p class="empty">Item not found.</p>';
     const i = d.item;
-    const back = i.type === 'medicine' ? 'medicines' : i.type === 'supply' ? 'supplies' : 'office';
+    const back = i.type === 'medicine' ? 'medicines'
+      : i.type === 'supply' ? 'supplies'
+        : i.type === 'janitorial' ? 'janitorial' : 'office';
 
     const p = pager('stockcard', C.page.stockcard, d.rows.length);
     const start = (p.page - 1) * C.PAGE;
@@ -498,18 +504,136 @@
     ));
   };
 
-  V.profile = () => {
+  V.reorder = () => {
+    const S = C.store.get();
+    const filter = C.reorderType || 'all';
+    const types = [['all', 'All'], ['medicine', 'Medicines'], ['supply', 'Medical supplies'],
+      ['office', 'Office supplies'], ['janitorial', 'Janitorial supplies']];
+    const all = S.items
+      .filter((i) => C.isLow(i) && C.matches(i)
+        && (filter === 'all' || i.type === filter))
+      .sort((a, b) => (a.type + '|' + (a.category || '') + '|' + a.name)
+        .localeCompare(b.type + '|' + (b.category || '') + '|' + b.name));
+    const list = C.sortList(all, {
+      name: (i) => i.name,
+      type: (i) => i.type,
+      category: (i) => i.category || '',
+      qty: (i) => i.qty,
+      reorder: (i) => i.reorder,
+      shortfall: (i) => Math.max(0, i.reorder - i.qty),
+      suggested: (i) => C.forms.suggestedQty(i)
+    });
+
+    const chips = `<div class="filters" role="group" aria-label="Filter by type">`
+      + types.map(([key, label]) => `<button type="button" `
+        + `class="filter-chip${filter === key ? ' active' : ''}" `
+        + `aria-pressed="${filter === key}" onclick="setReorderType('${key}')">${label}</button>`).join('')
+      + `</div>`;
+
+    if (!list.length) {
+      return chips + `<p class="empty">No items need restocking${filter === 'all' ? '' : ' in this category'}. Good job!</p>`;
+    }
+
+    return chips
+      + (isAdmin()
+        ? `<div class="toolbar"><button type="button" onclick="printRestock()">Print restock list</button></div>`
+        : '')
+      + C.panel(`To reorder (${list.length} item${list.length === 1 ? '' : 's'})`,
+        `<p class="hint">Suggested order brings each item up to twice its reorder level (or at least one unit above the reorder level).</p>`
+        + C.tbl(
+          [C.th('Item', 'name'), C.th('Type', 'type'), C.th('Category', 'category'),
+           C.th('On hand', 'qty'), C.th('Reorder at', 'reorder'),
+           C.th('Shortfall', 'shortfall'), C.th('Suggested order', 'suggested'), ''],
+          list.map((i) => [
+            `<button class="linkbtn" onclick="openStockCard('${i.id}')">${C.esc(i.name)}</button>`,
+            C.esc(typeLabel(i.type)),
+            C.esc(i.category || '—'),
+            qtyLabel(i),
+            i.reorder,
+            Math.max(0, i.reorder - i.qty),
+            `<strong>${C.forms.suggestedQty(i)}</strong> ${C.esc(i.unit || '')}`,
+            `<div class="row-actions">`
+              + `<button class="linkbtn" onclick="go('stockin')">Restock</button>`
+              + `<button class="linkbtn" onclick="openStockCard('${i.id}')">Card</button>`
+              + `</div>`
+          ])
+        ));
+  };
+
+  V.forms = () => {
+    const today = C.today();
+    const monthStart = today.slice(0, 7) + '-01';
+    const types = [['all', 'All items'], ['medicine', 'Medicines'], ['supply', 'Medical supplies'],
+      ['office', 'Office supplies'], ['janitorial', 'Janitorial supplies']];
+    return C.panel('Printable official forms',
+      `<p class="hint">Generate a Requisition and Issue Slip, Report on Physical Count, or Summary of Supplies Issued. Use your browser's Print dialog to print or save as PDF.</p>`
+      + `<form class="grid" onsubmit="printForm(event)">`
+      + C.fld('Form', `<select name="kind" id="form-kind">`
+        + `<option value="ris">Requisition and Issue Slip (RIS)</option>`
+        + `<option value="physical">Report on Physical Count</option>`
+        + `<option value="summary">Summary of Supplies Issued</option>`
+        + `</select>`)
+      + C.fld('Item type', `<select name="type" id="form-type">`
+        + types.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')
+        + `</select>`)
+      + C.fld('From date', `<input type="date" name="from" id="form-from" value="${monthStart}">`)
+      + C.fld('To date / as of', `<input type="date" name="to" id="form-to" value="${today}">`)
+      + C.fld('P.O. No. (optional)', `<input name="poNo" id="form-po" placeholder="e.g. 2026-0001">`)
+      + `<div class="form-actions"><button type="submit">Print / Save PDF</button></div>`
+      + `</form>`)
+      + C.panel('What each form uses',
+        `<p class="hint"><strong>RIS</strong> and <strong>Summary of Supplies Issued</strong> list stock-out movements in the chosen date range (reversed/undone entries excluded), grouped by item, with the P.O. No. in the header. <strong>Report on Physical Count</strong> lists current on-hand quantities with unit cost and total cost as of the "To date".</p>`);
+  };
+
+  V.settings = () => {
     const a = C.auth;
     const u = a && a.user;
     if (!u) return '<p class="empty">Not signed in.</p>';
     const p = a.profile || {};
+    const root = document.documentElement;
+    const theme = root.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+    const fonts = C.FONT_SIZES;
+    const fontIdx = Math.max(0, fonts.indexOf(root.getAttribute('data-font') || 'md'));
+    const fontPct = fonts.length > 1 ? (fontIdx / (fonts.length - 1)) * 100 : 0;
+    const fontDots = fonts.map((_, i) => {
+      const pct = fonts.length > 1 ? (i / (fonts.length - 1)) * 100 : 0;
+      return `<button type="button" class="font-dot${i <= fontIdx ? ' on' : ''}" style="left:${pct}%"`
+        + ` data-index="${i}" aria-pressed="${i === fontIdx}"`
+        + ` aria-label="Text size ${i + 1} of ${fonts.length}" onclick="setFontIndex(${i})"></button>`;
+    }).join('');
 
-    return C.panel('My profile',
+    const seg = (choiceAttr, handler, label, current, options) =>
+      `<div class="seg" role="group" aria-label="${label}">`
+      + options.map(([value, text]) =>
+        `<button type="button" ${choiceAttr}="${value}"`
+        + ` class="${value === current ? 'on' : ''}" aria-pressed="${value === current}"`
+        + ` onclick="${handler}('${value}')">${text}</button>`
+      ).join('')
+      + '</div>';
+
+    return C.panel('Account',
       `<form class="grid" onsubmit="saveProfile(event)">`
       + C.fld('Email', `<input value="${C.esc(u.email || '')}" disabled>`)
       + C.fld('Full name', `<input name="fullName" required value="${C.esc(p.full_name || '')}">`)
-      + C.fld('Role', `<input value="${C.esc(p.role || 'admin')}" disabled>`)
+      + C.fld('Role', `<input value="${C.esc(p.role || 'staff')}" disabled>`)
       + `<div class="form-actions"><button>Save name</button></div></form>`)
+      + C.panel('Appearance',
+        `<div class="setting-row">`
+        + `<div><div class="setting-title">Theme</div><p class="hint">Light or dark interface.</p></div>`
+        + seg('data-theme-choice', 'setTheme', 'Theme', theme, [['light', 'Light'], ['dark', 'Dark']])
+        + `</div>`
+        + `<div class="setting-row">`
+        + `<div><div class="setting-title">Font size</div><p class="hint">Make text bigger or smaller</p></div>`
+        + `<div class="font-slider">`
+        + `<button type="button" class="font-step" onclick="stepFont(-1)" aria-label="Make text smaller"${fontIdx === 0 ? ' disabled' : ''}>−</button>`
+        + `<div class="font-track"><div class="font-rail">`
+        + `<div class="font-fill" style="width:${fontPct}%"></div>`
+        + fontDots
+        + `<span class="font-thumb" style="left:${fontPct}%" aria-hidden="true"></span>`
+        + `</div></div>`
+        + `<button type="button" class="font-step" onclick="stepFont(1)" aria-label="Make text larger"${fontIdx === fonts.length - 1 ? ' disabled' : ''}>+</button>`
+        + `</div>`
+        + `</div>`)
       + C.panel('Change password',
         `<form class="grid" onsubmit="changePassword(event)">`
         + C.fld('New password', '<input name="password" type="password" minlength="6" required autocomplete="new-password">')
@@ -520,6 +644,8 @@
         + `(Authentication → Users → Invite). Every account is an admin. Staff can then use `
         + `"Forgot password?" on the sign-in screen to set their own password.</p>`);
   };
+
+  V.profile = V.settings;
 
   C.views = V;
 })();
